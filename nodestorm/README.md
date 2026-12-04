@@ -9,11 +9,29 @@ This folder is a standalone app. It does not touch the REA code in the rest of t
 ```bash
 cd nodestorm
 npm install
-ant auth login        # or: export ANTHROPIC_API_KEY=...
-npm run dev           # web on http://localhost:5173, API on :8787
+cp .env.example .env.local   # add any API keys you have; leave the rest blank
+npm run dev                  # web on http://localhost:5173, API on localhost:8787
 ```
 
-The API server holds the credentials, so they never reach the browser. Set `NODESTORM_MODEL` to change the model (default `claude-opus-5-5`).
+Pick the AI provider and model in the sidebar. The choice is remembered.
+
+| Provider | What you need | Billing |
+| --- | --- | --- |
+| **Claude Code (subscription)** | Claude Code installed and logged in (`claude` on PATH, or set `CLAUDE_BIN`) | Your Claude plan, e.g. Max |
+| OpenAI | `OPENAI_API_KEY` in `.env.local` | Your OpenAI API account |
+| Gemini | `GEMINI_API_KEY` in `.env.local` | Your Gemini API account |
+| Claude API key | `ANTHROPIC_API_KEY` in `.env.local` | Your Anthropic API account |
+
+The local server holds the keys and runs Claude Code, so neither reaches the browser. It listens on localhost only.
+
+### About the Claude Code provider
+
+It runs `claude -p` (headless Claude Code) for each expansion, so it uses your logged-in subscription instead of an API key. It's meant for you, on your own computer:
+
+- Claude Code gets only its Read tool, in a temp folder holding one file per node, with MCP servers, slash commands and session history off.
+- `ANTHROPIC_API_KEY` is removed from its environment, so it can't silently bill an API key instead of your plan.
+- Each call starts a Claude Code process, so it's slower than an API call (several seconds of startup) and counts toward your plan's usage limits.
+- Don't put this behind a public server: a subscription is for your own use, not for serving other people.
 
 ## What's in Phase 1
 
@@ -37,7 +55,7 @@ Sending every ancestor's full text grows with depth and buries the important det
 | Selected node | Full text |
 
 - **read_node tool**: the model can fetch any ancestor's full text by id when a summary leaves out a detail it needs.
-- **Prompt caching**: the system prompt and the root plus summaries come first and are marked cacheable. Siblings share that prefix, so expanding several children of one node reuses the cache.
+- **Prompt caching**: the system prompt and the root plus summaries come first. Siblings share that prefix, so expanding several children of one node reuses the cache (explicit cache marks on the Claude API; automatic prefix caching on OpenAI, Gemini and Claude Code).
 - **Cap**: about 12,000 tokens by default. Over the cap, the oldest summaries shrink to titles first, then to a list of ids, then the farther "near" ancestors drop to summaries. Root, parent, pinned facts and the target are never trimmed.
 - Merged nodes (several parents) and cycles are handled; ancestors are ranked by shortest distance.
 
@@ -46,10 +64,13 @@ Sending every ancestor's full text grows with depth and buries the important det
 `eval/` builds deep branches (5 to 80 levels) with a specific number planted in one ancestor's body, outside its summary. A sibling "dropped alternative" at every level holds a near-miss number, so guessing fails.
 
 ```bash
-npm run eval                 # offline: context size, whether the detail is visible or fetchable
-npm run eval:live            # also asks Claude with both strategies and grades the answers (uses API credits)
-npm run eval:live -- --limit 6 --max-tokens 4000
+npm run eval                                         # offline: context size, whether the detail is visible or fetchable
+npm run eval:live -- --provider claude-code          # ask the model with both strategies and grade the answers
+npm run eval:live -- --provider openai --model gpt-6.2-astra --limit 6
+npm run eval:live -- --provider gemini
 ```
+
+A full live run is 48 calls (24 cases x 2 strategies). Start with `--limit 6` to check cost and speed.
 
 Offline results (cap 4,000 tokens, 24 cases):
 
@@ -63,7 +84,7 @@ Tiered context stays flat as depth grows; full chain grows linearly. The 29% of 
 ## Tests
 
 ```bash
-npm test          # context builder and the expand tool loop (no API calls)
+npm test          # context builder, and every provider's read_node loop against fake clients (no API calls)
 npm run typecheck
 ```
 
@@ -72,7 +93,7 @@ npm run typecheck
 ```
 src/shared/   types, tiered context builder, summary fallback (used by web, server and eval)
 src/web/      React app: canvas, node view, sidebar, store, layout, autosave, export
-server/       API server and the expand call (Claude, read_node tool loop, structured output)
+server/       local API server, the expand call, and providers/ (claudeCode, openai, gemini, anthropic)
 eval/         synthetic deep trees and the comparison runner
 tests/        vitest
 ```

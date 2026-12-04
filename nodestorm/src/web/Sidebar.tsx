@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { buildTieredContext, type Tier } from "../shared/context.ts";
 import type { ExpandMode, NodeKind } from "../shared/types.ts";
+import { useModelChoice } from "./providers.ts";
 import { toGraph, useMap } from "./store.ts";
 import { useExpand } from "./useExpand.ts";
 
@@ -24,6 +25,7 @@ export function Sidebar() {
   const busyIds = useMap((s) => s.busyIds);
   const busy = selectedId ? busyIds.includes(selectedId) : false;
   const expand = useExpand();
+  const { providers, choice, setChoice, error: providerError } = useModelChoice();
   const [mode, setMode] = useState<ExpandMode>("breakdown");
   const [instruction, setInstruction] = useState("");
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
@@ -53,8 +55,9 @@ export function Sidebar() {
   }
 
   const run = async () => {
+    if (!choice) return;
     setStatus(null);
-    const outcome = await expand(selectedId, mode, instruction);
+    const outcome = await expand(selectedId, choice, mode, instruction);
     setStatus(outcome);
     if (outcome.ok) setInstruction("");
   };
@@ -85,12 +88,50 @@ export function Sidebar() {
       </div>
 
       <h3>Expand with AI</h3>
+      {providerError && <p className="error">{providerError}</p>}
+      {providers && (
+        <div className="row">
+          <select
+            aria-label="AI provider"
+            value={choice?.provider ?? ""}
+            onChange={(e) => {
+              const p = providers.find((x) => x.id === e.target.value);
+              if (p) setChoice({ provider: p.id, model: p.defaultModel });
+            }}
+          >
+            {!choice && <option value="">Set up a provider</option>}
+            {providers.map((p) => (
+              <option key={p.id} value={p.id} disabled={!!p.unavailableReason} title={p.unavailableReason ?? ""}>
+                {p.label}
+                {p.unavailableReason ? " (not set up)" : ""}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Model"
+            value={choice?.model ?? ""}
+            disabled={!choice}
+            onChange={(e) => choice && setChoice({ provider: choice.provider, model: e.target.value })}
+          >
+            {providers
+              .find((p) => p.id === choice?.provider)
+              ?.models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+          </select>
+        </div>
+      )}
+      {providers && !choice && (
+        <p className="muted">No provider is set up yet. Log in to Claude Code, or add keys to nodestorm/.env.local.</p>
+      )}
       <div className="row">
         <select value={mode} onChange={(e) => setMode(e.target.value as ExpandMode)}>
           <option value="breakdown">Break down</option>
           <option value="generative">New ideas</option>
         </select>
-        <button className="primary" disabled={busy} onClick={run}>
+        <button className="primary" disabled={busy || !choice} onClick={run}>
           {busy ? "Thinking…" : "Expand"}
         </button>
       </div>

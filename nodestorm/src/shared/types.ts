@@ -37,8 +37,12 @@ export interface MapGraph {
 
 export type ExpandMode = "breakdown" | "generative";
 
+export type ProviderId = "claude-code" | "anthropic" | "openai" | "gemini";
+
 export interface ExpandRequest {
   graph: MapGraph;
+  provider: ProviderId;
+  model: string;
   targetId: string;
   mode: ExpandMode;
   /** Optional extra steer from the user, e.g. "focus on costs". */
@@ -61,5 +65,7 @@ export interface ExpandResponse {
     outputTokens: number;
     cacheReadTokens: number;
     cacheWriteTokens: number;
+    /** Client-side estimate, where the provider reports one. */
+    costUsd?: number;
   };
 }

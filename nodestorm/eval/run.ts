@@ -1,23 +1,28 @@
 /**
  * Compare full-chain context against tiered context on deep branches with planted details.
  *
- *   npm run eval          offline: context size and whether the detail is visible or fetchable
- *   npm run eval:live     also asks Claude each question with both strategies (costs API credits)
+ *   npm run eval                                   offline: context size, detail visible or fetchable
+ *   npm run eval:live -- --provider claude-code    also asks the model with both strategies and grades it
  *
- * Live mode needs credentials: `ant auth login` or ANTHROPIC_API_KEY.
- * Options: --live, --limit N (cases), --max-tokens N (tiered cap), --near N (near depth)
+ * Providers: claude-code (your Claude subscription via `claude -p`), openai, gemini, anthropic.
+ * Keys come from nodestorm/.env.local. Live runs use credits or subscription usage.
+ * Options: --live, --provider ID, --model ID, --limit N (cases), --max-tokens N (tiered cap), --near N
  */
-import Anthropic from "@anthropic-ai/sdk";
-import { buildFullChainContext, buildTieredContext, readNode, type BuiltContext } from "../src/shared/context.ts";
-import { MODEL } from "../server/expand.ts";
+import { buildFullChainContext, buildTieredContext, type BuiltContext } from "../src/shared/context.ts";
+import { loadLocalEnv } from "../server/env.ts";
+import { defaultProviders } from "../server/providers/index.ts";
+import type { Provider, ProviderId } from "../server/providers/types.ts";
 import { defaultSuite, type EvalCase } from "./trees.ts";
+
+loadLocalEnv();
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);
-const num = (name: string, fallback: number) => {
+const opt = (name: string) => {
   const i = args.indexOf(`--${name}`);
-  return i >= 0 ? Number(args[i + 1]) : fallback;
+  return i >= 0 ? args[i + 1] : undefined;
 };
+const num = (name: string, fallback: number) => Number(opt(name) ?? fallback);
 
 const live = flag("live");
 const limit = num("limit", Infinity);
@@ -32,72 +37,66 @@ interface Row {
   detailVisible: boolean;
   detailFetchable: boolean;
   correct?: boolean;
-  billedInputTokens?: number;
+  inputTokens?: number;
   outputTokens?: number;
   nodesRead?: number;
+  error?: string;
 }
 
 function build(strategy: Strategy, c: EvalCase): BuiltContext {
   return strategy === "full" ? buildFullChainContext(c.graph, c.targetId) : buildTieredContext(c.graph, c.targetId, tieredOptions);
 }
 
-const SYSTEM = `You answer questions about a person's planning canvas. You see the branch leading to their selected node. Steps marked "alternative (dropped)" are not on the chosen path. If a summary leaves out a detail you need, call read_node with the step's id. Reply with just the answer.`;
+const SYSTEM = `You answer questions about a person's planning canvas. You see the branch leading to their selected node. Steps marked "alternative (dropped)" are not on the chosen path. If a summary leaves out a detail you need, read that step in full with the read_node tool. Answer with just the value.`;
 
-const READ_NODE_TOOL: Anthropic.Tool = {
-  name: "read_node",
-  description: "Fetch the full text of an earlier step on this branch. Pass the id shown in brackets.",
-  strict: true,
-  input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
+const ANSWER_SCHEMA = {
+  type: "object",
+  properties: { answer: { type: "string" } },
+  required: ["answer"],
+  additionalProperties: false,
 };
 
-async function ask(client: Anthropic, strategy: Strategy, c: EvalCase, ctx: BuiltContext) {
-  const messages: Anthropic.MessageParam[] = [
-    {
-      role: "user",
-      content: [
-        { type: "text", text: ctx.stablePrefix, cache_control: { type: "ephemeral" } },
-        { type: "text", text: `${ctx.focus}\n\n## Question\n${c.question}` },
-      ],
-    },
-  ];
-  let billedInputTokens = 0;
-  let outputTokens = 0;
-  let nodesRead = 0;
-  for (let round = 0; round < 6; round++) {
-    const res = await client.messages.create({
-      model: MODEL,
-      max_tokens: 4000,
+async function ask(provider: Provider, model: string, strategy: Strategy, c: EvalCase, ctx: BuiltContext): Promise<Partial<Row>> {
+  try {
+    const res = await provider.generate({
+      model,
       system: SYSTEM,
-      output_config: { effort: "medium" },
-      ...(strategy === "tiered" && round < 5 ? { tools: [READ_NODE_TOOL] } : {}),
-      messages,
+      stablePrefix: ctx.stablePrefix,
+      prompt: `${ctx.focus}\n\n## Question\n${c.question}`,
+      schema: ANSWER_SCHEMA,
+      schemaName: "answer",
+      // The full-chain baseline gets no tool: everything is already in context.
+      graph: strategy === "tiered" ? c.graph : { nodes: [], edges: [] },
+      maxToolRounds: strategy === "tiered" ? 5 : 0,
     });
-    billedInputTokens += res.usage.input_tokens + (res.usage.cache_read_input_tokens ?? 0) + (res.usage.cache_creation_input_tokens ?? 0);
-    outputTokens += res.usage.output_tokens;
-    if (res.stop_reason !== "tool_use") {
-      const text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(" ");
-      const digits = text.replace(/[,\s]/g, "");
-      const wrong = String(Number(c.answer) + 37);
-      return { correct: digits.includes(c.answer) && !digits.includes(wrong), billedInputTokens, outputTokens, nodesRead };
-    }
-    messages.push({ role: "assistant", content: res.content });
-    const results: Anthropic.ToolResultBlockParam[] = res.content.flatMap((b) => {
-      if (b.type !== "tool_use") return [];
-      nodesRead++;
-      const id = (b.input as { id?: unknown }).id;
-      const text = typeof id === "string" ? readNode(c.graph, id) : null;
-      return [text ? { type: "tool_result" as const, tool_use_id: b.id, content: text } : { type: "tool_result" as const, tool_use_id: b.id, content: "No such node.", is_error: true }];
-    });
-    messages.push({ role: "user", content: results });
+    const answer = String((res.output as { answer?: unknown }).answer ?? "").replace(/[,\s$]/g, "");
+    const wrong = String(Number(c.answer) + 37);
+    return {
+      correct: answer.includes(c.answer) && !answer.includes(wrong),
+      inputTokens: res.usage.inputTokens + res.usage.cacheReadTokens + res.usage.cacheWriteTokens,
+      outputTokens: res.usage.outputTokens,
+      nodesRead: res.nodesRead.length,
+    };
+  } catch (err) {
+    return { correct: false, error: err instanceof Error ? err.message.slice(0, 80) : String(err) };
   }
-  return { correct: false, billedInputTokens, outputTokens, nodesRead };
 }
 
 async function main() {
   const cases = defaultSuite().slice(0, limit);
-  const client = live ? new Anthropic() : null;
-  const rows: Row[] = [];
+  let provider: Provider | null = null;
+  let model = "";
+  if (live) {
+    const id = (opt("provider") ?? "claude-code") as ProviderId;
+    provider = defaultProviders().get(id) ?? null;
+    if (!provider) throw new Error(`Unknown provider ${id}. Use claude-code, openai, gemini or anthropic.`);
+    const reason = await provider.unavailableReason();
+    if (reason) throw new Error(`${provider.label} is not set up: ${reason}`);
+    model = opt("model") ?? provider.defaultModel;
+    console.log(`Live run: ${provider.label}, model ${model}, ${cases.length} cases x 2 strategies`);
+  }
 
+  const rows: Row[] = [];
   for (const c of cases) {
     for (const strategy of ["full", "tiered"] as const) {
       const ctx = build(strategy, c);
@@ -111,7 +110,7 @@ async function main() {
         // Reachable through read_node: its id is listed somewhere in the context.
         detailFetchable: text.includes(c.answer) || (tier !== undefined && text.includes(c.plantedNodeId)),
       };
-      if (client) Object.assign(row, await ask(client, strategy, c, ctx));
+      if (provider) Object.assign(row, await ask(provider, model, strategy, c, ctx));
       rows.push(row);
       process.stderr.write(".");
     }
@@ -132,8 +131,9 @@ async function main() {
     if (live) {
       line.push(
         `correct ${pct((r) => r.correct === true)}`,
-        `avg billed input ${avg((r) => r.billedInputTokens ?? 0)} tok`,
+        `avg input ${avg((r) => r.inputTokens ?? 0)} tok`,
         `avg read_node calls ${(rs.reduce((s, r) => s + (r.nodesRead ?? 0), 0) / rs.length).toFixed(1)}`,
+        `errors ${rs.filter((r) => r.error).length}`,
       );
     }
     console.log(line.join(" | "));
@@ -141,6 +141,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });

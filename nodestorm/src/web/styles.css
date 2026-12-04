@@ -35,3 +35,4 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .kind-constraint { border-top: 3px solid #c92a2a; }
 .kind-decision { border-top: 3px solid #e67700; }
 .kind-question { border-top: 3px solid #1971c2; }
+.row select { min-width: 0; flex: 1; }
