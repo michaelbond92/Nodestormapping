@@ -1,0 +1,37 @@
+:root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1d2330;
+  background: #f6f7f9;
+  --accent: #3b5bdb;
+  --border: #d5d9e0;
+}
+* { box-sizing: border-box; }
+body, html, #root { margin: 0; height: 100%; }
+.app { display: flex; height: 100vh; }
+.canvas { flex: 1; position: relative; }
+.toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
+button { font: inherit; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sidebar { width: 340px; border-left: 1px solid var(--border); background: #fff; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.sidebar h2, .sidebar h3 { margin: 8px 0 0; }
+.sidebar label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #4a5263; }
+.sidebar label.check { flex-direction: row; align-items: center; }
+.sidebar input:not([type="checkbox"]), .sidebar textarea, .sidebar select { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.row { display: flex; gap: 8px; align-items: flex-end; }
+.muted { color: #6b7385; font-size: 13px; margin: 0; }
+.ok { color: #2b8a3e; font-size: 13px; margin: 0; }
+.error { color: #c92a2a; font-size: 13px; margin: 0; }
+.tiers { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.map-node { width: 260px; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; box-shadow: 0 1px 2px rgb(0 0 0 / 6%); }
+.map-node.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgb(59 91 219 / 25%); }
+.map-node.busy { opacity: 0.7; }
+.map-node-head { display: flex; gap: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #6b7385; }
+.map-node-head .pin { color: #c2410c; }
+.map-node-title { font-weight: 600; margin-top: 4px; }
+.map-node-summary { font-size: 12px; color: #4a5263; margin-top: 4px; }
+.map-node-busy { font-size: 12px; color: var(--accent); margin-top: 6px; }
+.kind-goal { border-top: 3px solid #2b8a3e; }
+.kind-constraint { border-top: 3px solid #c92a2a; }
+.kind-decision { border-top: 3px solid #e67700; }
+.kind-question { border-top: 3px solid #1971c2; }
