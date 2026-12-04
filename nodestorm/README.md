@@ -1,0 +1,99 @@
+# Nodestorm
+
+A node-based thinking canvas. Each idea is a node; select one and **Expand** to have Claude add child nodes that build on the whole branch above it.
+
+This folder is a standalone app. It does not touch the REA code in the rest of the repository.
+
+## Run it
+
+```bash
+cd nodestorm
+npm install
+cp .env.example .env.local   # add any API keys you have; leave the rest blank
+npm run dev                  # web on http://localhost:5173, API on localhost:8787
+```
+
+Pick the AI provider and model in the sidebar. The choice is remembered.
+
+| Provider                       | What you need                                                               | Billing                    |
+| ------------------------------ | --------------------------------------------------------------------------- | -------------------------- |
+| **Claude Code (subscription)** | Claude Code installed and logged in (`claude` on PATH, or set `CLAUDE_BIN`) | Your Claude plan, e.g. Max |
+| OpenAI                         | `OPENAI_API_KEY` in `.env.local`                                            | Your OpenAI API account    |
+| Gemini                         | `GEMINI_API_KEY` in `.env.local`                                            | Your Gemini API account    |
+| Claude API key                 | `ANTHROPIC_API_KEY` in `.env.local`                                         | Your Anthropic API account |
+
+The local server holds the keys and runs Claude Code, so neither reaches the browser. It listens on localhost only.
+
+### About the Claude Code provider
+
+It runs `claude -p` (headless Claude Code) for each expansion, so it uses your logged-in subscription instead of an API key. It's meant for you, on your own computer:
+
+- Claude Code gets only its Read tool, in a temp folder holding one file per node, with MCP servers, slash commands and session history off.
+- `ANTHROPIC_API_KEY` is removed from its environment, so it can't silently bill an API key instead of your plan.
+- Each call starts a Claude Code process, so it's slower than an API call (several seconds of startup) and counts toward your plan's usage limits.
+- Don't put this behind a public server: a subscription is for your own use, not for serving other people.
+
+## What's in Phase 1
+
+- Infinite canvas (React Flow): drag, zoom, snap to grid, link nodes by dragging between handles, delete with Backspace.
+- **Expand** a node in two modes: _Break down_ (parts, risks, gaps) or _New ideas_. An optional steer line focuses it.
+- **Tidy** auto-layout (ELK, top-down).
+- Node kinds (idea, question, goal, constraint, decision, note) and a **Pin as a fact** toggle.
+- Autosave to the browser (IndexedDB, 2-second debounce). Export and import JSON, export Markdown.
+- A sidebar panel, "What the AI will see", that shows which ancestors go in full, as summaries or not at all, and the token estimate.
+
+## How context works
+
+Sending every ancestor's full text grows with depth and buries the important details. Each expansion instead gets tiered context (`src/shared/context.ts`):
+
+| Tier                                         | What's sent                                                     |
+| -------------------------------------------- | --------------------------------------------------------------- |
+| Root topic                                   | Full text, always                                               |
+| Far ancestors                                | One-line summary written when the node was created, with its id |
+| Pinned facts (goals, constraints, decisions) | Full text at any depth, never trimmed                           |
+| Parent plus the next 2 ancestors             | Full text                                                       |
+| Selected node                                | Full text                                                       |
+
+- **read_node tool**: the model can fetch any ancestor's full text by id when a summary leaves out a detail it needs.
+- **Prompt caching**: the system prompt and the root plus summaries come first. Siblings share that prefix, so expanding several children of one node reuses the cache (explicit cache marks on the Claude API; automatic prefix caching on OpenAI, Gemini and Claude Code).
+- **Cap**: about 12,000 tokens by default. Over the cap, the oldest summaries shrink to titles first, then to a list of ids, then the farther "near" ancestors drop to summaries. Root, parent, pinned facts and the target are never trimmed.
+- Merged nodes (several parents) and cycles are handled; ancestors are ranked by shortest distance.
+
+## Eval: full chain vs tiered
+
+`eval/` builds deep branches (5 to 80 levels) with a specific number planted in one ancestor's body, outside its summary. A sibling "dropped alternative" at every level holds a near-miss number, so guessing fails.
+
+```bash
+npm run eval                                         # offline: context size, whether the detail is visible or fetchable
+npm run eval:live -- --provider claude-code          # ask the model with both strategies and grade the answers
+npm run eval:live -- --provider openai --model gpt-6.2-astra --limit 6
+npm run eval:live -- --provider gemini
+```
+
+A full live run is 48 calls (24 cases x 2 strategies). Start with `--limit 6` to check cost and speed.
+
+Offline results (cap 4,000 tokens, 24 cases):
+
+| Strategy   | Avg context | Max context | Detail in context | Detail reachable |
+| ---------- | ----------- | ----------- | ----------------- | ---------------- |
+| Full chain | 4,580 tok   | 10,399 tok  | 100%              | 100%             |
+| Tiered     | 1,176 tok   | 2,094 tok   | 71%               | 100%             |
+
+Tiered context stays flat as depth grows; full chain grows linearly. The 29% of cases where the detail is only reachable through `read_node` are what the live run measures: whether the model fetches it, and what that costs in extra calls.
+
+## Tests
+
+```bash
+npm test          # context builder, and every provider's read_node loop against fake clients (no API calls)
+npm run typecheck
+```
+
+## Layout
+
+```
+src/shared/   types, tiered context builder, summary fallback (used by web, server and eval)
+src/web/      React app: canvas, node view, sidebar, store, layout, autosave, export
+server/       local API server, the expand call, and providers/ (claudeCode, openai, gemini, anthropic)
+eval/         synthetic deep trees and the comparison runner
+tests/        vitest (*.spec.ts, so the REA test runner ignores them)
+```

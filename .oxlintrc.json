@@ -274,7 +274,8 @@
     ".codex",
     ".devin",
     ".factory",
-    "third_party"
+    "third_party",
+    "nodestorm"
   ],
   "options": {
     "reportUnusedDisableDirectives": "error"
