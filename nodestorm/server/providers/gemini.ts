@@ -1,9 +1,19 @@
 import { GoogleGenAI, type Content } from "@google/genai";
 import { readNode } from "../../src/shared/context.ts";
-import { emptyUsage, parseJson, ProviderError, READ_NODE_DESCRIPTION, type GenerateRequest, type Provider } from "./types.ts";
+import {
+  emptyUsage,
+  parseJson,
+  ProviderError,
+  READ_NODE_DESCRIPTION,
+  type GenerateRequest,
+  type Provider,
+} from "./types.ts";
 
 /** Gemini API with an API key. */
-export function geminiProvider(makeClient: () => GoogleGenAI = () => new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })): Provider {
+export function geminiProvider(
+  makeClient: () => GoogleGenAI = () =>
+    new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }),
+): Provider {
   let client: GoogleGenAI | null = null;
   return {
     id: "gemini",
@@ -14,11 +24,18 @@ export function geminiProvider(makeClient: () => GoogleGenAI = () => new GoogleG
     ],
     defaultModel: "gemini-3.8-flash",
     async unavailableReason() {
-      return process.env.GEMINI_API_KEY ? null : "Set GEMINI_API_KEY in .env.local";
+      return process.env.GEMINI_API_KEY
+        ? null
+        : "Set GEMINI_API_KEY in .env.local";
     },
     async generate(req: GenerateRequest) {
       client ??= makeClient();
-      const contents: Content[] = [{ role: "user", parts: [{ text: `${req.stablePrefix}\n\n${req.prompt}` }] }];
+      const contents: Content[] = [
+        {
+          role: "user",
+          parts: [{ text: `${req.stablePrefix}\n\n${req.prompt}` }],
+        },
+      ];
       const nodesRead: string[] = [];
       const usage = emptyUsage();
 
@@ -40,7 +57,11 @@ export function geminiProvider(makeClient: () => GoogleGenAI = () => new GoogleG
                         {
                           name: "read_node",
                           description: READ_NODE_DESCRIPTION,
-                          parametersJsonSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+                          parametersJsonSchema: {
+                            type: "object",
+                            properties: { id: { type: "string" } },
+                            required: ["id"],
+                          },
                         },
                       ],
                     },
@@ -50,8 +71,10 @@ export function geminiProvider(makeClient: () => GoogleGenAI = () => new GoogleG
         });
         const meta = res.usageMetadata;
         usage.cacheReadTokens += meta?.cachedContentTokenCount ?? 0;
-        usage.inputTokens += (meta?.promptTokenCount ?? 0) - (meta?.cachedContentTokenCount ?? 0);
-        usage.outputTokens += (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0);
+        usage.inputTokens +=
+          (meta?.promptTokenCount ?? 0) - (meta?.cachedContentTokenCount ?? 0);
+        usage.outputTokens +=
+          (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0);
 
         const calls = res.functionCalls ?? [];
         if (calls.length > 0) {
@@ -62,10 +85,17 @@ export function geminiProvider(makeClient: () => GoogleGenAI = () => new GoogleG
             role: "user",
             parts: calls.map((call) => {
               const id = call.args?.id;
-              const text = typeof id === "string" ? readNode(req.graph, id) : null;
+              const text =
+                typeof id === "string" ? readNode(req.graph, id) : null;
               if (text && typeof id === "string") nodesRead.push(id);
               return {
-                functionResponse: { id: call.id, name: call.name ?? "read_node", response: text ? { output: text } : { error: `No node with id ${String(id)}.` } },
+                functionResponse: {
+                  id: call.id,
+                  name: call.name ?? "read_node",
+                  response: text
+                    ? { output: text }
+                    : { error: `No node with id ${String(id)}.` },
+                },
               };
             }),
           });
@@ -73,11 +103,20 @@ export function geminiProvider(makeClient: () => GoogleGenAI = () => new GoogleG
         }
 
         const finish = res.candidates?.[0]?.finishReason;
-        if (finish === "MAX_TOKENS") throw new ProviderError("The answer was cut off. Try a narrower node.");
-        if (!res.text) throw new ProviderError(`Gemini returned no answer${finish ? ` (${finish})` : ""}.`, 422);
+        if (finish === "MAX_TOKENS")
+          throw new ProviderError(
+            "The answer was cut off. Try a narrower node.",
+          );
+        if (!res.text)
+          throw new ProviderError(
+            `Gemini returned no answer${finish ? ` (${finish})` : ""}.`,
+            422,
+          );
         return { output: parseJson(res.text), nodesRead, usage };
       }
-      throw new ProviderError("The model kept reading nodes without answering.");
+      throw new ProviderError(
+        "The model kept reading nodes without answering.",
+      );
     },
   };
 }

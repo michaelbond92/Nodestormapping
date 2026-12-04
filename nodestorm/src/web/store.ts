@@ -1,7 +1,12 @@
 import type { Edge, EdgeChangeset, Node, NodeChangeset } from "@xyflow/react";
 import { create } from "zustand";
 import { deriveSummary } from "../shared/summary.ts";
-import type { GeneratedChild, MapGraph, MapNode, NodeKind } from "../shared/types.ts";
+import type {
+  GeneratedChild,
+  MapGraph,
+  MapNode,
+  NodeKind,
+} from "../shared/types.ts";
 
 /** React Flow node carrying one map node. Position, size and selection live on the RF node. */
 export type FlowNode = Node<{ item: MapNode }, "mapNode">;
@@ -15,7 +20,10 @@ interface MapState {
   onEdgesChange: (changes: EdgeChangeset<FlowEdge>) => void;
   connect: (source: string, target: string) => void;
   addRoot: (title: string) => string;
-  updateItem: (id: string, patch: Partial<Pick<MapNode, "title" | "body" | "kind" | "pinned">>) => void;
+  updateItem: (
+    id: string,
+    patch: Partial<Pick<MapNode, "title" | "body" | "kind" | "pinned">>,
+  ) => void;
   addChildren: (parentId: string, children: GeneratedChild[]) => string[];
   setPositions: (positions: Record<string, { x: number; y: number }>) => void;
   setBusy: (id: string, busy: boolean) => void;
@@ -30,7 +38,8 @@ export interface SavedMap {
 }
 
 let counter = 0;
-export const newId = (prefix: string) => `${prefix}_${Date.now().toString(36)}${(counter++).toString(36)}`;
+export const newId = (prefix: string) =>
+  `${prefix}_${Date.now().toString(36)}${(counter++).toString(36)}`;
 
 export function toGraph(nodes: FlowNode[], edges: FlowEdge[]): MapGraph {
   return {
@@ -42,12 +51,21 @@ export function toGraph(nodes: FlowNode[], edges: FlowEdge[]): MapGraph {
 export function toSaved(nodes: FlowNode[], edges: FlowEdge[]): SavedMap {
   return {
     version: 1,
-    nodes: nodes.map((n) => ({ ...n.data.item, x: n.position.x, y: n.position.y })),
+    nodes: nodes.map((n) => ({
+      ...n.data.item,
+      x: n.position.x,
+      y: n.position.y,
+    })),
     edges: edges.map((e) => ({ id: e.id, source: e.source, target: e.target })),
   };
 }
 
-function makeItem(title: string, body: string, kind: NodeKind, summary?: string): MapNode {
+function makeItem(
+  title: string,
+  body: string,
+  kind: NodeKind,
+  summary?: string,
+): MapNode {
   return {
     id: newId("n"),
     title,
@@ -66,7 +84,11 @@ const flowNode = (item: MapNode, x: number, y: number): FlowNode => ({
   data: { item },
 });
 
-const flowEdge = (source: string, target: string): FlowEdge => ({ id: newId("e"), source, target });
+const flowEdge = (source: string, target: string): FlowEdge => ({
+  id: newId("e"),
+  source,
+  target,
+});
 
 export const useMap = create<MapState>((set, get) => ({
   nodes: [],
@@ -77,7 +99,11 @@ export const useMap = create<MapState>((set, get) => ({
     const removed = new Set(changes.getByType("remove").map((c) => c.id));
     set((s) => ({
       nodes: changes.applyTo(s.nodes),
-      edges: removed.size ? s.edges.filter((e) => !removed.has(e.source) && !removed.has(e.target)) : s.edges,
+      edges: removed.size
+        ? s.edges.filter(
+            (e) => !removed.has(e.source) && !removed.has(e.target),
+          )
+        : s.edges,
     }));
   },
 
@@ -85,15 +111,23 @@ export const useMap = create<MapState>((set, get) => ({
 
   connect: (source, target) => {
     if (source === target) return;
-    if (get().edges.some((e) => e.source === source && e.target === target)) return;
+    if (get().edges.some((e) => e.source === source && e.target === target))
+      return;
     set((s) => ({ edges: [...s.edges, flowEdge(source, target)] }));
   },
 
   addRoot: (title) => {
     const item = makeItem(title, "", "goal");
     item.pinned = false; // the root is always sent in full anyway
-    const offset = get().nodes.filter((n) => !get().edges.some((e) => e.target === n.id)).length;
-    set((s) => ({ nodes: [...s.nodes.map((n) => ({ ...n, selected: false })), { ...flowNode(item, offset * 420, 0), selected: true }] }));
+    const offset = get().nodes.filter(
+      (n) => !get().edges.some((e) => e.target === n.id),
+    ).length;
+    set((s) => ({
+      nodes: [
+        ...s.nodes.map((n) => ({ ...n, selected: false })),
+        { ...flowNode(item, offset * 420, 0), selected: true },
+      ],
+    }));
     return item.id;
   },
 
@@ -103,7 +137,8 @@ export const useMap = create<MapState>((set, get) => ({
         if (n.id !== id) return n;
         const item = { ...n.data.item, ...patch };
         // Keep the hand-typed summary in step with edits.
-        if (patch.title !== undefined || patch.body !== undefined) item.summary = deriveSummary(item);
+        if (patch.title !== undefined || patch.body !== undefined)
+          item.summary = deriveSummary(item);
         return { ...n, data: { item } };
       }),
     })),
@@ -113,7 +148,11 @@ export const useMap = create<MapState>((set, get) => ({
     const baseX = parent?.position.x ?? 0;
     const baseY = (parent?.position.y ?? 0) + 220;
     const created = children.map((c, i) =>
-      flowNode(makeItem(c.title, c.body, c.kind, c.summary), baseX + (i - (children.length - 1) / 2) * 300, baseY),
+      flowNode(
+        makeItem(c.title, c.body, c.kind, c.summary),
+        baseX + (i - (children.length - 1) / 2) * 300,
+        baseY,
+      ),
     );
     set((s) => ({
       nodes: [...s.nodes, ...created],
@@ -123,10 +162,16 @@ export const useMap = create<MapState>((set, get) => ({
   },
 
   setPositions: (positions) =>
-    set((s) => ({ nodes: s.nodes.map((n) => (positions[n.id] ? { ...n, position: positions[n.id]! } : n)) })),
+    set((s) => ({
+      nodes: s.nodes.map((n) =>
+        positions[n.id] ? { ...n, position: positions[n.id]! } : n,
+      ),
+    })),
 
   setBusy: (id, busy) =>
-    set((s) => ({ busyIds: busy ? [...s.busyIds, id] : s.busyIds.filter((b) => b !== id) })),
+    set((s) => ({
+      busyIds: busy ? [...s.busyIds, id] : s.busyIds.filter((b) => b !== id),
+    })),
 
   load: (saved) =>
     set({

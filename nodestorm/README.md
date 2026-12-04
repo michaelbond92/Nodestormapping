@@ -15,12 +15,12 @@ npm run dev                  # web on http://localhost:5173, API on localhost:87
 
 Pick the AI provider and model in the sidebar. The choice is remembered.
 
-| Provider | What you need | Billing |
-| --- | --- | --- |
+| Provider                       | What you need                                                               | Billing                    |
+| ------------------------------ | --------------------------------------------------------------------------- | -------------------------- |
 | **Claude Code (subscription)** | Claude Code installed and logged in (`claude` on PATH, or set `CLAUDE_BIN`) | Your Claude plan, e.g. Max |
-| OpenAI | `OPENAI_API_KEY` in `.env.local` | Your OpenAI API account |
-| Gemini | `GEMINI_API_KEY` in `.env.local` | Your Gemini API account |
-| Claude API key | `ANTHROPIC_API_KEY` in `.env.local` | Your Anthropic API account |
+| OpenAI                         | `OPENAI_API_KEY` in `.env.local`                                            | Your OpenAI API account    |
+| Gemini                         | `GEMINI_API_KEY` in `.env.local`                                            | Your Gemini API account    |
+| Claude API key                 | `ANTHROPIC_API_KEY` in `.env.local`                                         | Your Anthropic API account |
 
 The local server holds the keys and runs Claude Code, so neither reaches the browser. It listens on localhost only.
 
@@ -36,7 +36,7 @@ It runs `claude -p` (headless Claude Code) for each expansion, so it uses your l
 ## What's in Phase 1
 
 - Infinite canvas (React Flow): drag, zoom, snap to grid, link nodes by dragging between handles, delete with Backspace.
-- **Expand** a node in two modes: *Break down* (parts, risks, gaps) or *New ideas*. An optional steer line focuses it.
+- **Expand** a node in two modes: _Break down_ (parts, risks, gaps) or _New ideas_. An optional steer line focuses it.
 - **Tidy** auto-layout (ELK, top-down).
 - Node kinds (idea, question, goal, constraint, decision, note) and a **Pin as a fact** toggle.
 - Autosave to the browser (IndexedDB, 2-second debounce). Export and import JSON, export Markdown.
@@ -46,13 +46,13 @@ It runs `claude -p` (headless Claude Code) for each expansion, so it uses your l
 
 Sending every ancestor's full text grows with depth and buries the important details. Each expansion instead gets tiered context (`src/shared/context.ts`):
 
-| Tier | What's sent |
-| --- | --- |
-| Root topic | Full text, always |
-| Far ancestors | One-line summary written when the node was created, with its id |
-| Pinned facts (goals, constraints, decisions) | Full text at any depth, never trimmed |
-| Parent plus the next 2 ancestors | Full text |
-| Selected node | Full text |
+| Tier                                         | What's sent                                                     |
+| -------------------------------------------- | --------------------------------------------------------------- |
+| Root topic                                   | Full text, always                                               |
+| Far ancestors                                | One-line summary written when the node was created, with its id |
+| Pinned facts (goals, constraints, decisions) | Full text at any depth, never trimmed                           |
+| Parent plus the next 2 ancestors             | Full text                                                       |
+| Selected node                                | Full text                                                       |
 
 - **read_node tool**: the model can fetch any ancestor's full text by id when a summary leaves out a detail it needs.
 - **Prompt caching**: the system prompt and the root plus summaries come first. Siblings share that prefix, so expanding several children of one node reuses the cache (explicit cache marks on the Claude API; automatic prefix caching on OpenAI, Gemini and Claude Code).
@@ -74,10 +74,10 @@ A full live run is 48 calls (24 cases x 2 strategies). Start with `--limit 6` to
 
 Offline results (cap 4,000 tokens, 24 cases):
 
-| Strategy | Avg context | Max context | Detail in context | Detail reachable |
-| --- | --- | --- | --- | --- |
-| Full chain | 4,580 tok | 10,399 tok | 100% | 100% |
-| Tiered | 1,176 tok | 2,094 tok | 71% | 100% |
+| Strategy   | Avg context | Max context | Detail in context | Detail reachable |
+| ---------- | ----------- | ----------- | ----------------- | ---------------- |
+| Full chain | 4,580 tok   | 10,399 tok  | 100%              | 100%             |
+| Tiered     | 1,176 tok   | 2,094 tok   | 71%               | 100%             |
 
 Tiered context stays flat as depth grows; full chain grows linearly. The 29% of cases where the detail is only reachable through `read_node` are what the live run measures: whether the model fetches it, and what that costs in extra calls.
 

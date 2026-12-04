@@ -1,4 +1,8 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { z } from "zod";
 import { loadLocalEnv } from "./env.ts";
 import { expandNode } from "./expand.ts";
@@ -30,7 +34,9 @@ const NodeSchema = z.object({
 const ExpandRequestSchema = z.object({
   graph: z.object({
     nodes: z.array(NodeSchema),
-    edges: z.array(z.object({ id: z.string(), source: z.string(), target: z.string() })),
+    edges: z.array(
+      z.object({ id: z.string(), source: z.string(), target: z.string() }),
+    ),
   }),
   targetId: z.string(),
   provider: z.enum(["claude-code", "anthropic", "openai", "gemini"]),
@@ -44,7 +50,8 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) throw new ProviderError("Request too large.", 413);
+    if (size > MAX_BODY_BYTES)
+      throw new ProviderError("Request too large.", 413);
     chunks.push(chunk as Buffer);
   }
   try {
@@ -61,13 +68,26 @@ function send(res: ServerResponse, status: number, body: unknown) {
 
 /** Map an SDK error to a status and a message without leaking request details. */
 function describeError(err: unknown): { status: number; message: string } {
-  if (err instanceof ProviderError) return { status: err.status, message: err.message };
+  if (err instanceof ProviderError)
+    return { status: err.status, message: err.message };
   const status = (err as { status?: unknown }).status;
   if (typeof status === "number") {
-    if (status === 401 || status === 403) return { status: 401, message: "The provider rejected the API key. Check .env.local." };
-    if (status === 429) return { status: 429, message: "Rate limited by the provider. Try again shortly." };
-    if (status === 404) return { status: 400, message: "The provider does not know that model." };
-    return { status: 502, message: `Provider error (${status}): ${(err as Error).message}` };
+    if (status === 401 || status === 403)
+      return {
+        status: 401,
+        message: "The provider rejected the API key. Check .env.local.",
+      };
+    if (status === 429)
+      return {
+        status: 429,
+        message: "Rate limited by the provider. Try again shortly.",
+      };
+    if (status === 404)
+      return { status: 400, message: "The provider does not know that model." };
+    return {
+      status: 502,
+      message: `Provider error (${status}): ${(err as Error).message}`,
+    };
   }
   console.error(err);
   return { status: 500, message: "Unexpected server error." };
@@ -75,16 +95,26 @@ function describeError(err: unknown): { status: number; message: string } {
 
 const server = createServer(async (req, res) => {
   try {
-    if (req.method === "GET" && req.url === "/api/health") return send(res, 200, { ok: true });
-    if (req.method === "GET" && req.url === "/api/providers") return send(res, 200, await describeProviders(providers));
-    if (req.method !== "POST" || req.url !== "/api/expand") return send(res, 404, { error: "Not found" });
+    if (req.method === "GET" && req.url === "/api/health")
+      return send(res, 200, { ok: true });
+    if (req.method === "GET" && req.url === "/api/providers")
+      return send(res, 200, await describeProviders(providers));
+    if (req.method !== "POST" || req.url !== "/api/expand")
+      return send(res, 404, { error: "Not found" });
 
     const parsed = ExpandRequestSchema.safeParse(await readJson(req));
-    if (!parsed.success) return send(res, 400, { error: "Invalid request", issues: parsed.error.issues });
+    if (!parsed.success)
+      return send(res, 400, {
+        error: "Invalid request",
+        issues: parsed.error.issues,
+      });
 
     const provider = providers.get(parsed.data.provider)!;
     const reason = await provider.unavailableReason();
-    if (reason) return send(res, 503, { error: `${provider.label} is not set up: ${reason}` });
+    if (reason)
+      return send(res, 503, {
+        error: `${provider.label} is not set up: ${reason}`,
+      });
 
     send(res, 200, await expandNode(provider, parsed.data));
   } catch (err) {
@@ -93,4 +123,6 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, "127.0.0.1", () => console.log(`nodestorm api on http://localhost:${PORT}`));
+server.listen(PORT, "127.0.0.1", () =>
+  console.log(`nodestorm api on http://localhost:${PORT}`),
+);

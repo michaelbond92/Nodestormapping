@@ -5,7 +5,12 @@ import { openaiProvider } from "./openai.ts";
 import type { Provider, ProviderId } from "./types.ts";
 
 export function defaultProviders(): Map<ProviderId, Provider> {
-  const list = [claudeCodeProvider(), anthropicProvider(), openaiProvider(), geminiProvider()];
+  const list = [
+    claudeCodeProvider(),
+    anthropicProvider(),
+    openaiProvider(),
+    geminiProvider(),
+  ];
   return new Map(list.map((p) => [p.id, p]));
 }
 
@@ -17,7 +22,9 @@ export interface ProviderInfo {
   unavailableReason: string | null;
 }
 
-export async function describeProviders(providers: Map<ProviderId, Provider>): Promise<ProviderInfo[]> {
+export async function describeProviders(
+  providers: Map<ProviderId, Provider>,
+): Promise<ProviderInfo[]> {
   return Promise.all(
     [...providers.values()].map(async (p) => ({
       id: p.id,

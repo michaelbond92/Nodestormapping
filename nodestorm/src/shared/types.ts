@@ -4,9 +4,19 @@
  */
 
 /** What a node represents. Pinned kinds carry facts the model must always see. */
-export type NodeKind = "idea" | "question" | "goal" | "constraint" | "decision" | "note";
+export type NodeKind =
+  | "idea"
+  | "question"
+  | "goal"
+  | "constraint"
+  | "decision"
+  | "note";
 
-export const PINNABLE_KINDS: readonly NodeKind[] = ["goal", "constraint", "decision"];
+export const PINNABLE_KINDS: readonly NodeKind[] = [
+  "goal",
+  "constraint",
+  "decision",
+];
 
 export interface MapNode {
   id: string;

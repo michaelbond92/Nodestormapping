@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { buildTieredContext, type ContextOptions } from "../src/shared/context.ts";
+import {
+  buildTieredContext,
+  type ContextOptions,
+} from "../src/shared/context.ts";
 import type { ExpandRequest, ExpandResponse } from "../src/shared/types.ts";
 import { ProviderError, type Provider } from "./providers/types.ts";
 
@@ -27,11 +30,25 @@ const MODE_INSTRUCTIONS: Record<ExpandRequest["mode"], string> = {
     "Generate 3 to 5 distinct new ideas that build on the selected node. Make them meaningfully different from each other and from earlier steps.",
 };
 
-const KINDS = ["idea", "question", "goal", "constraint", "decision", "note"] as const;
+const KINDS = [
+  "idea",
+  "question",
+  "goal",
+  "constraint",
+  "decision",
+  "note",
+] as const;
 
 const ChildrenSchema = z.object({
   children: z
-    .array(z.object({ title: z.string(), body: z.string(), summary: z.string(), kind: z.enum(KINDS) }))
+    .array(
+      z.object({
+        title: z.string(),
+        body: z.string(),
+        summary: z.string(),
+        kind: z.enum(KINDS),
+      }),
+    )
     .min(1),
 });
 
@@ -64,7 +81,12 @@ export async function expandNode(
   contextOptions: Partial<ContextOptions> = {},
 ): Promise<ExpandResponse> {
   const ctx = buildTieredContext(req.graph, req.targetId, contextOptions);
-  const task = [MODE_INSTRUCTIONS[req.mode], req.instruction ? `The person adds: ${req.instruction}` : ""].filter(Boolean).join("\n\n");
+  const task = [
+    MODE_INSTRUCTIONS[req.mode],
+    req.instruction ? `The person adds: ${req.instruction}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const result = await provider.generate({
     model: req.model,
@@ -78,6 +100,13 @@ export async function expandNode(
   });
 
   const parsed = ChildrenSchema.safeParse(result.output);
-  if (!parsed.success) throw new ProviderError("The model's answer did not have the expected shape.");
-  return { children: parsed.data.children, nodesRead: result.nodesRead, usage: result.usage };
+  if (!parsed.success)
+    throw new ProviderError(
+      "The model's answer did not have the expected shape.",
+    );
+  return {
+    children: parsed.data.children,
+    nodesRead: result.nodesRead,
+    usage: result.usage,
+  };
 }

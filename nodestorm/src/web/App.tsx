@@ -1,4 +1,13 @@
-import { Background, Controls, MiniMap, Panel, ReactFlow, ReactFlowProvider, useReactFlow, type NodeTypes } from "@xyflow/react";
+import {
+  Background,
+  Controls,
+  MiniMap,
+  Panel,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  type NodeTypes,
+} from "@xyflow/react";
 import { useEffect, useRef, useState } from "react";
 import { downloadFile, parseSavedMap, toMarkdown } from "./exporters.ts";
 import { tidyLayout } from "./layout.ts";
@@ -10,7 +19,17 @@ import { toSaved, useMap } from "./store.ts";
 const nodeTypes: NodeTypes = { mapNode: MapNodeView } as NodeTypes;
 
 function Canvas() {
-  const { nodes, edges, onNodesChange, onEdgesChange, connect, addRoot, setPositions, load, clear } = useMap();
+  const {
+    nodes,
+    edges,
+    onNodesChange,
+    onEdgesChange,
+    connect,
+    addRoot,
+    setPositions,
+    load,
+    clear,
+  } = useMap();
   const { fitView } = useReactFlow();
   const [loaded, setLoaded] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -44,7 +63,9 @@ function Canvas() {
       load(parseSavedMap(await file.text()));
       requestAnimationFrame(() => void fitView());
     } catch (err) {
-      window.alert(err instanceof Error ? err.message : "Could not import that file.");
+      window.alert(
+        err instanceof Error ? err.message : "Could not import that file.",
+      );
     }
   };
 
@@ -66,13 +87,52 @@ function Canvas() {
           <Controls />
           <MiniMap pannable zoomable />
           <Panel position="top-left" className="toolbar">
-            <button className="primary" onClick={newTopic}>New topic</button>
-            <button onClick={tidy} disabled={nodes.length === 0}>Tidy</button>
-            <button onClick={() => downloadFile("map.json", JSON.stringify(toSaved(nodes, edges), null, 2), "application/json")}>Export JSON</button>
-            <button onClick={() => downloadFile("map.md", toMarkdown(toSaved(nodes, edges)), "text/markdown")}>Export Markdown</button>
+            <button className="primary" onClick={newTopic}>
+              New topic
+            </button>
+            <button onClick={tidy} disabled={nodes.length === 0}>
+              Tidy
+            </button>
+            <button
+              onClick={() =>
+                downloadFile(
+                  "map.json",
+                  JSON.stringify(toSaved(nodes, edges), null, 2),
+                  "application/json",
+                )
+              }
+            >
+              Export JSON
+            </button>
+            <button
+              onClick={() =>
+                downloadFile(
+                  "map.md",
+                  toMarkdown(toSaved(nodes, edges)),
+                  "text/markdown",
+                )
+              }
+            >
+              Export Markdown
+            </button>
             <button onClick={() => fileInput.current?.click()}>Import</button>
-            <button onClick={() => window.confirm("Clear the whole canvas?") && clear()} disabled={nodes.length === 0}>Clear</button>
-            <input ref={fileInput} type="file" accept="application/json" hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} />
+            <button
+              onClick={() =>
+                window.confirm("Clear the whole canvas?") && clear()
+              }
+              disabled={nodes.length === 0}
+            >
+              Clear
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/json"
+              hidden
+              onChange={(e) =>
+                e.target.files?.[0] && importJson(e.target.files[0])
+              }
+            />
           </Panel>
         </ReactFlow>
       </div>

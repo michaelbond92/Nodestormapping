@@ -2,7 +2,10 @@ import type { SavedMap } from "./store.ts";
 
 export function downloadFile(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  const a = Object.assign(document.createElement("a"), {
+    href: url,
+    download: name,
+  });
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -24,7 +27,8 @@ export function toMarkdown(map: SavedMap): string {
     seen.add(id);
     const pad = "  ".repeat(depth);
     lines.push(`${pad}- **${n.title}**${n.pinned ? " (pinned)" : ""}`);
-    for (const line of n.body.trim().split("\n").filter(Boolean)) lines.push(`${pad}  ${line}`);
+    for (const line of n.body.trim().split("\n").filter(Boolean))
+      lines.push(`${pad}  ${line}`);
     for (const c of children.get(id) ?? []) walk(c, depth + 1);
   };
   for (const n of map.nodes) if (!hasParent.has(n.id)) walk(n.id, 0);
@@ -34,7 +38,11 @@ export function toMarkdown(map: SavedMap): string {
 /** Parse an imported JSON map. Throws with a readable message on bad input. */
 export function parseSavedMap(text: string): SavedMap {
   const data = JSON.parse(text) as Partial<SavedMap>;
-  if (data.version !== 1 || !Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
+  if (
+    data.version !== 1 ||
+    !Array.isArray(data.nodes) ||
+    !Array.isArray(data.edges)
+  ) {
     throw new Error("This file is not a Nodestorm map.");
   }
   return data as SavedMap;

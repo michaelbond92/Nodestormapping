@@ -36,7 +36,13 @@ export interface Ancestor {
   depth: number;
 }
 
-export type Tier = "root" | "pinned" | "near" | "summary" | "outline" | "omitted";
+export type Tier =
+  | "root"
+  | "pinned"
+  | "near"
+  | "summary"
+  | "outline"
+  | "omitted";
 
 export interface BuiltContext {
   /** Root plus far-ancestor summaries. Identical for siblings, so mark it cacheable. */
@@ -59,7 +65,10 @@ export function estimateTokens(text: string): number {
  * All ancestors of the target with their shortest distance, following edges
  * backwards. Handles merges (several parents) and ignores cycles.
  */
-export function collectAncestors(graph: MapGraph, targetId: string): Ancestor[] {
+export function collectAncestors(
+  graph: MapGraph,
+  targetId: string,
+): Ancestor[] {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const parentsOf = new Map<string, string[]>();
   for (const e of graph.edges) {
@@ -88,7 +97,11 @@ export function collectAncestors(graph: MapGraph, targetId: string): Ancestor[] 
 
 /** Root side first, then oldest first, so output order is stable. */
 function byRootFirst(a: Ancestor, b: Ancestor): number {
-  return b.depth - a.depth || a.node.createdAt - b.node.createdAt || a.node.id.localeCompare(b.node.id);
+  return (
+    b.depth - a.depth ||
+    a.node.createdAt - b.node.createdAt ||
+    a.node.id.localeCompare(b.node.id)
+  );
 }
 
 function isRoot(graph: MapGraph, id: string): boolean {
@@ -123,22 +136,33 @@ export function buildTieredContext(
 
   const render = () => {
     const roots = ancestors.filter((a) => tiers[a.node.id] === "root");
-    const far = ancestors.filter((a) => ["summary", "outline"].includes(tiers[a.node.id]!));
+    const far = ancestors.filter((a) =>
+      ["summary", "outline"].includes(tiers[a.node.id]!),
+    );
     const omitted = ancestors.filter((a) => tiers[a.node.id] === "omitted");
     const pinned = ancestors.filter((a) => tiers[a.node.id] === "pinned");
     const near = ancestors.filter((a) => tiers[a.node.id] === "near");
 
     const stable: string[] = [];
     if (roots.length > 0) {
-      stable.push("## Root topic", ...roots.map((a) => fullBlock(a.node, "root")));
+      stable.push(
+        "## Root topic",
+        ...roots.map((a) => fullBlock(a.node, "root")),
+      );
     }
     if (far.length > 0 || omitted.length > 0) {
       stable.push(
         "## Earlier steps on this branch (summaries; call read_node for full text)",
-        ...far.map((a) => (tiers[a.node.id] === "summary" ? summaryLine(a.node) : outlineLine(a.node))),
+        ...far.map((a) =>
+          tiers[a.node.id] === "summary"
+            ? summaryLine(a.node)
+            : outlineLine(a.node),
+        ),
       );
       if (omitted.length > 0) {
-        stable.push(`- (${omitted.length} earlier step(s) omitted for length; ids: ${omitted.map((a) => a.node.id).join(", ")})`);
+        stable.push(
+          `- (${omitted.length} earlier step(s) omitted for length; ids: ${omitted.map((a) => a.node.id).join(", ")})`,
+        );
       }
     }
 
@@ -150,7 +174,10 @@ export function buildTieredContext(
       );
     }
     if (near.length > 0) {
-      focus.push("## Recent path to the selected node (full text, oldest first)", ...near.map((a) => fullBlock(a.node, `ancestor-${a.depth}`)));
+      focus.push(
+        "## Recent path to the selected node (full text, oldest first)",
+        ...near.map((a) => fullBlock(a.node, `ancestor-${a.depth}`)),
+      );
     }
     focus.push("## Selected node", fullBlock(target, "target"));
 
@@ -158,7 +185,8 @@ export function buildTieredContext(
   };
 
   let out = render();
-  const size = () => estimateTokens(out.stablePrefix) + estimateTokens(out.focus);
+  const size = () =>
+    estimateTokens(out.stablePrefix) + estimateTokens(out.focus);
 
   // Trim in order: oldest summaries to outline lines, then oldest outline lines
   // to omitted, then far-side near ancestors to summaries. The parent, the
@@ -166,7 +194,11 @@ export function buildTieredContext(
   const steps: Array<{ from: Tier; to: Tier; order: Ancestor[] }> = [
     { from: "summary", to: "outline", order: ancestors },
     { from: "outline", to: "omitted", order: ancestors },
-    { from: "near", to: "summary", order: ancestors.filter((a) => a.depth > 1) },
+    {
+      from: "near",
+      to: "summary",
+      order: ancestors.filter((a) => a.depth > 1),
+    },
   ];
   for (const step of steps) {
     for (const a of step.order) {
@@ -178,20 +210,33 @@ export function buildTieredContext(
   }
 
   const estimatedTokens = size();
-  return { ...out, tiers, estimatedTokens, overBudget: estimatedTokens > opts.maxTokens };
+  return {
+    ...out,
+    tiers,
+    estimatedTokens,
+    overBudget: estimatedTokens > opts.maxTokens,
+  };
 }
 
 /**
  * Baseline for the eval: every ancestor in full, root first. This is the
  * "send the whole chain" approach that tiered context replaces.
  */
-export function buildFullChainContext(graph: MapGraph, targetId: string): BuiltContext {
+export function buildFullChainContext(
+  graph: MapGraph,
+  targetId: string,
+): BuiltContext {
   const target = graph.nodes.find((n) => n.id === targetId);
   if (!target) throw new Error(`Unknown node ${targetId}`);
   const ancestors = collectAncestors(graph, targetId);
-  const stablePrefix = ["## Full branch, root first", ...ancestors.map((a) => fullBlock(a.node, `ancestor-${a.depth}`))].join("\n\n");
+  const stablePrefix = [
+    "## Full branch, root first",
+    ...ancestors.map((a) => fullBlock(a.node, `ancestor-${a.depth}`)),
+  ].join("\n\n");
   const focus = ["## Selected node", fullBlock(target, "target")].join("\n\n");
-  const tiers = Object.fromEntries(ancestors.map((a) => [a.node.id, "near" as Tier]));
+  const tiers = Object.fromEntries(
+    ancestors.map((a) => [a.node.id, "near" as Tier]),
+  );
   const estimatedTokens = estimateTokens(stablePrefix) + estimateTokens(focus);
   return { stablePrefix, focus, tiers, estimatedTokens, overBudget: false };
 }

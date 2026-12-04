@@ -13,5 +13,12 @@
     "isolatedModules": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["src", "server", "eval", "tests", "vite.config.ts", "vitest.config.ts"]
+  "include": [
+    "src",
+    "server",
+    "eval",
+    "tests",
+    "vite.config.ts",
+    "vitest.config.ts"
+  ]
 }

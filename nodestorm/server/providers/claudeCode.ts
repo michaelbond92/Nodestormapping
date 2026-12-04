@@ -3,7 +3,12 @@ import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readNode } from "../../src/shared/context.ts";
-import { emptyUsage, ProviderError, type GenerateRequest, type Provider } from "./types.ts";
+import {
+  emptyUsage,
+  ProviderError,
+  type GenerateRequest,
+  type Provider,
+} from "./types.ts";
 
 /**
  * Runs Claude Code headless (`claude -p`) on this computer, so requests use the
@@ -20,14 +25,26 @@ export interface RunResult {
   code: number | null;
 }
 
-export type RunClaude = (args: string[], opts: { stdin: string; cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number }) => Promise<RunResult>;
+export type RunClaude = (
+  args: string[],
+  opts: {
+    stdin: string;
+    cwd: string;
+    env: NodeJS.ProcessEnv;
+    timeoutMs: number;
+  },
+) => Promise<RunResult>;
 
 const CLAUDE_BIN = () => process.env.CLAUDE_BIN || "claude";
 const TIMEOUT_MS = 5 * 60_000;
 
 export const runClaude: RunClaude = (args, { stdin, cwd, env, timeoutMs }) =>
   new Promise((resolve, reject) => {
-    const child = spawn(CLAUDE_BIN(), args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(CLAUDE_BIN(), args, {
+      cwd,
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     let stdout = "";
     let stderr = "";
     // SIGINT lets Claude Code end the turn cleanly before exiting.
@@ -69,8 +86,16 @@ export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
     ],
     defaultModel: "opus",
     unavailableReason() {
-      available ??= run(["--version"], { stdin: "", cwd: tmpdir(), env: subscriptionEnv(), timeoutMs: 15_000 }).then(
-        (r) => (r.code === 0 ? null : "Claude Code did not start. Run `claude` once to log in."),
+      available ??= run(["--version"], {
+        stdin: "",
+        cwd: tmpdir(),
+        env: subscriptionEnv(),
+        timeoutMs: 15_000,
+      }).then(
+        (r) =>
+          r.code === 0
+            ? null
+            : "Claude Code did not start. Run `claude` once to log in.",
         () => "Claude Code is not installed or not on PATH (set CLAUDE_BIN).",
       );
       return available;
@@ -79,24 +104,39 @@ export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
       const dir = await mkdtemp(join(tmpdir(), "nodestorm-"));
       try {
         await mkdir(join(dir, "nodes"));
-        await Promise.all(req.graph.nodes.map((n) => writeFile(join(dir, "nodes", `${n.id}.md`), readNode(req.graph, n.id) ?? "")));
+        await Promise.all(
+          req.graph.nodes.map((n) =>
+            writeFile(
+              join(dir, "nodes", `${n.id}.md`),
+              readNode(req.graph, n.id) ?? "",
+            ),
+          ),
+        );
         const systemFile = join(dir, "system.md");
         await writeFile(systemFile, req.system + READ_INSTRUCTIONS);
 
         const args = [
           "-p",
-          "--output-format", "stream-json",
+          "--output-format",
+          "stream-json",
           "--verbose",
-          "--json-schema", JSON.stringify(req.schema),
-          "--model", req.model,
-          "--system-prompt-file", systemFile,
-          "--tools", "Read",
-          "--allowedTools", "Read",
-          "--permission-mode", "dontAsk",
+          "--json-schema",
+          JSON.stringify(req.schema),
+          "--model",
+          req.model,
+          "--system-prompt-file",
+          systemFile,
+          "--tools",
+          "Read",
+          "--allowedTools",
+          "Read",
+          "--permission-mode",
+          "dontAsk",
           "--strict-mcp-config",
           "--disable-slash-commands",
           "--no-session-persistence",
-          "--max-turns", String(req.maxToolRounds + 2),
+          "--max-turns",
+          String(req.maxToolRounds + 2),
         ];
         const result = await run(args, {
           stdin: `${req.stablePrefix}\n\n${req.prompt}`,
@@ -108,7 +148,11 @@ export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
       } catch (err) {
         if (err instanceof ProviderError) throw err;
         const code = (err as NodeJS.ErrnoException).code;
-        if (code === "ENOENT") throw new ProviderError("Claude Code is not installed or not on PATH (set CLAUDE_BIN).", 503);
+        if (code === "ENOENT")
+          throw new ProviderError(
+            "Claude Code is not installed or not on PATH (set CLAUDE_BIN).",
+            503,
+          );
         throw err;
       } finally {
         await rm(dir, { recursive: true, force: true });
@@ -124,8 +168,19 @@ interface StreamLine {
   result?: string;
   structured_output?: unknown;
   total_cost_usd?: number;
-  usage?: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
-  message?: { content?: Array<{ type?: string; name?: string; input?: { file_path?: string } }> };
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
+  };
+  message?: {
+    content?: Array<{
+      type?: string;
+      name?: string;
+      input?: { file_path?: string };
+    }>;
+  };
 }
 
 export function parseStream(result: RunResult) {
@@ -141,7 +196,10 @@ export function parseStream(result: RunResult) {
     }
     if (line.type === "assistant") {
       for (const block of line.message?.content ?? []) {
-        const match = block.type === "tool_use" && block.name === "Read" ? block.input?.file_path?.match(/nodes[\\/]([^\\/]+)\.md$/) : null;
+        const match =
+          block.type === "tool_use" && block.name === "Read"
+            ? block.input?.file_path?.match(/nodes[\\/]([^\\/]+)\.md$/)
+            : null;
         if (match?.[1]) nodesRead.push(match[1]);
       }
     }
@@ -149,11 +207,15 @@ export function parseStream(result: RunResult) {
   }
 
   if (!final) {
-    const why = result.stderr.trim().split("\n").slice(-3).join(" ") || `exit code ${result.code}`;
+    const why =
+      result.stderr.trim().split("\n").slice(-3).join(" ") ||
+      `exit code ${result.code}`;
     throw new ProviderError(`Claude Code returned no result: ${why}`);
   }
   if (final.is_error || final.structured_output === undefined) {
-    throw new ProviderError(`Claude Code did not return an answer: ${final.result ?? final.subtype ?? "unknown error"}`);
+    throw new ProviderError(
+      `Claude Code did not return an answer: ${final.result ?? final.subtype ?? "unknown error"}`,
+    );
   }
   const usage = emptyUsage();
   usage.inputTokens = final.usage?.input_tokens ?? 0;

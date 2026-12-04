@@ -59,7 +59,12 @@ export class ProviderError extends Error {
   }
 }
 
-export const emptyUsage = (): Usage => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
+export const emptyUsage = (): Usage => ({
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+});
 
 export const READ_NODE_DESCRIPTION =
   "Fetch the full text of an earlier step on this branch when its summary leaves out a detail you need. Pass the id shown in brackets.";
@@ -68,6 +73,8 @@ export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    throw new ProviderError("The model returned an answer that was not valid JSON.");
+    throw new ProviderError(
+      "The model returned an answer that was not valid JSON.",
+    );
   }
 }

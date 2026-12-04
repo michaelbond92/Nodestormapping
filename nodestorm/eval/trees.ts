@@ -33,8 +33,30 @@ function rng(seed: number) {
 }
 
 const TOPICS = [
-  ["venue", "catering", "speakers", "budget", "travel", "schedule", "marketing", "sponsors", "registration", "accessibility"],
-  ["onboarding", "pricing page", "trial length", "email drip", "support macros", "churn survey", "billing", "referrals", "analytics", "localization"],
+  [
+    "venue",
+    "catering",
+    "speakers",
+    "budget",
+    "travel",
+    "schedule",
+    "marketing",
+    "sponsors",
+    "registration",
+    "accessibility",
+  ],
+  [
+    "onboarding",
+    "pricing page",
+    "trial length",
+    "email drip",
+    "support macros",
+    "churn survey",
+    "billing",
+    "referrals",
+    "analytics",
+    "localization",
+  ],
 ];
 
 const FILLER = [
@@ -50,24 +72,38 @@ const FILLER = [
 
 const PLANTS = [
   {
-    fact: (n: number) => `The signed contract caps attendance at exactly ${n} people.`,
-    question: "What exact attendance cap did the signed contract on our chosen path set?",
+    fact: (n: number) =>
+      `The signed contract caps attendance at exactly ${n} people.`,
+    question:
+      "What exact attendance cap did the signed contract on our chosen path set?",
   },
   {
-    fact: (n: number) => `Finance approved a hard ceiling of $${n} for this line item.`,
-    question: "What hard dollar ceiling did finance approve for the line item on our chosen path?",
+    fact: (n: number) =>
+      `Finance approved a hard ceiling of $${n} for this line item.`,
+    question:
+      "What hard dollar ceiling did finance approve for the line item on our chosen path?",
   },
   {
-    fact: (n: number) => `The vendor quoted a lead time of ${n} hours, which is binding.`,
-    question: "What binding lead time, in hours, did the vendor on our chosen path quote?",
+    fact: (n: number) =>
+      `The vendor quoted a lead time of ${n} hours, which is binding.`,
+    question:
+      "What binding lead time, in hours, did the vendor on our chosen path quote?",
   },
 ];
 
 function paragraph(r: () => number, sentences: number): string {
-  return Array.from({ length: sentences }, () => FILLER[Math.floor(r() * FILLER.length)]).join(" ");
+  return Array.from(
+    { length: sentences },
+    () => FILLER[Math.floor(r() * FILLER.length)],
+  ).join(" ");
 }
 
-export function makeCase(opts: { depth: number; plantedDepth: number; pinned: boolean; seed: number }): EvalCase {
+export function makeCase(opts: {
+  depth: number;
+  plantedDepth: number;
+  pinned: boolean;
+  seed: number;
+}): EvalCase {
   const r = rng(opts.seed);
   const topics = TOPICS[opts.seed % TOPICS.length]!;
   const plant = PLANTS[opts.seed % PLANTS.length]!;
@@ -76,14 +112,34 @@ export function makeCase(opts: { depth: number; plantedDepth: number; pinned: bo
   const edges: MapGraph["edges"] = [];
   let t = 1_700_000_000_000;
 
-  const add = (title: string, body: string, summary: string, parent?: string, extra: Partial<MapNode> = {}): MapNode => {
-    const node: MapNode = { id: `n${nodes.length}`, title, body, summary, kind: "idea", pinned: false, createdAt: t++, ...extra };
+  const add = (
+    title: string,
+    body: string,
+    summary: string,
+    parent?: string,
+    extra: Partial<MapNode> = {},
+  ): MapNode => {
+    const node: MapNode = {
+      id: `n${nodes.length}`,
+      title,
+      body,
+      summary,
+      kind: "idea",
+      pinned: false,
+      createdAt: t++,
+      ...extra,
+    };
     nodes.push(node);
-    if (parent) edges.push({ id: `e${edges.length}`, source: parent, target: node.id });
+    if (parent)
+      edges.push({ id: `e${edges.length}`, source: parent, target: node.id });
     return node;
   };
 
-  const root = add("Plan the project", `We want to plan this end to end. ${paragraph(r, 3)}`, "Plan the project end to end.");
+  const root = add(
+    "Plan the project",
+    `We want to plan this end to end. ${paragraph(r, 3)}`,
+    "Plan the project end to end.",
+  );
   let parent = root;
   let plantedNodeId = "";
   // Ancestors from distance `depth` (just below the root) down to distance 1 (the target's parent).
@@ -92,7 +148,9 @@ export function makeCase(opts: { depth: number; plantedDepth: number; pinned: bo
     const step = opts.depth - d + 1;
     const isPlant = d === opts.plantedDepth;
     const firstSentence = `Decide the approach for ${topic} at step ${step}.`;
-    const body = isPlant ? `${firstSentence} ${plant.fact(number)} ${paragraph(r, 6)}` : `${firstSentence} ${paragraph(r, 7)}`;
+    const body = isPlant
+      ? `${firstSentence} ${plant.fact(number)} ${paragraph(r, 6)}`
+      : `${firstSentence} ${paragraph(r, 7)}`;
     const node = add(
       `${topic[0]!.toUpperCase()}${topic.slice(1)} (step ${step})`,
       body,
@@ -101,10 +159,20 @@ export function makeCase(opts: { depth: number; plantedDepth: number; pinned: bo
       isPlant && opts.pinned ? { pinned: true, kind: "constraint" } : {},
     );
     if (isPlant) plantedNodeId = node.id;
-    add(`${topic} alternative (dropped)`, `An alternative we dropped. ${plant.fact(number + 37)} ${paragraph(r, 4)}`, "An alternative we dropped.", parent.id);
+    add(
+      `${topic} alternative (dropped)`,
+      `An alternative we dropped. ${plant.fact(number + 37)} ${paragraph(r, 4)}`,
+      "An alternative we dropped.",
+      parent.id,
+    );
     parent = node;
   }
-  const target = add("Final checklist", "Pull together the final checklist for launch.", "Final checklist for launch.", parent.id);
+  const target = add(
+    "Final checklist",
+    "Pull together the final checklist for launch.",
+    "Final checklist for launch.",
+    parent.id,
+  );
 
   return {
     name: `depth${opts.depth}-at${opts.plantedDepth}${opts.pinned ? "-pinned" : ""}`,
@@ -124,7 +192,8 @@ export function defaultSuite(): EvalCase[] {
   let seed = 1;
   for (const depth of [5, 15, 40, 80]) {
     for (const plantedDepth of [...new Set([2, Math.ceil(depth / 2), depth])]) {
-      for (const pinned of [false, true]) cases.push(makeCase({ depth, plantedDepth, pinned, seed: seed++ }));
+      for (const pinned of [false, true])
+        cases.push(makeCase({ depth, plantedDepth, pinned, seed: seed++ }));
     }
   }
   return cases;

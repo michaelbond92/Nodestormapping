@@ -18,7 +18,9 @@ const KEY = "nodestorm:model-choice";
 
 function loadChoice(): ModelChoice | null {
   try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "null") as ModelChoice | null;
+    return JSON.parse(
+      localStorage.getItem(KEY) ?? "null",
+    ) as ModelChoice | null;
   } catch {
     return null;
   }
@@ -32,17 +34,27 @@ export function useModelChoice() {
 
   useEffect(() => {
     fetch("/api/providers")
-      .then((r) => (r.ok ? (r.json() as Promise<ProviderInfo[]>) : Promise.reject(new Error(`status ${r.status}`))))
+      .then((r) =>
+        r.ok
+          ? (r.json() as Promise<ProviderInfo[]>)
+          : Promise.reject(new Error(`status ${r.status}`)),
+      )
       .then((list) => {
         setProviders(list);
         setChoiceState((current) => {
-          const valid = current && list.some((p) => p.id === current.provider && !p.unavailableReason);
+          const valid =
+            current &&
+            list.some((p) => p.id === current.provider && !p.unavailableReason);
           if (valid) return current;
           const first = list.find((p) => !p.unavailableReason);
-          return first ? { provider: first.id, model: first.defaultModel } : null;
+          return first
+            ? { provider: first.id, model: first.defaultModel }
+            : null;
         });
       })
-      .catch(() => setError("Can't reach the local server. Start it with `npm run dev`."));
+      .catch(() =>
+        setError("Can't reach the local server. Start it with `npm run dev`."),
+      );
   }, []);
 
   const setChoice = (next: ModelChoice) => {
