@@ -95,5 +95,5 @@ src/shared/   types, tiered context builder, summary fallback (used by web, serv
 src/web/      React app: canvas, node view, sidebar, store, layout, autosave, export
 server/       local API server, the expand call, and providers/ (claudeCode, openai, gemini, anthropic)
 eval/         synthetic deep trees and the comparison runner
-tests/        vitest
+tests/        vitest (*.spec.ts, so the REA test runner ignores them)
 ```
