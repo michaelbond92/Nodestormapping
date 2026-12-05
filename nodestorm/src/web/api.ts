@@ -1,3 +1,9 @@
+import type {
+  AudioScript,
+  AudioScriptRequest,
+  SpeakRequest,
+  VoiceProviderId,
+} from "../shared/audio.ts";
 import type { ExpandRequest, ExpandResponse } from "../shared/types.ts";
 
 export async function requestExpand(
@@ -77,4 +83,36 @@ export async function ocrPage(
   };
   if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
   return body.text ?? "";
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
+  return data;
+}
+
+export async function getVoices(): Promise<
+  Array<{ id: VoiceProviderId; label: string }>
+> {
+  const res = await fetch("/api/audio/voices");
+  return res.ok ? res.json() : [];
+}
+
+export const requestScript = (req: AudioScriptRequest) =>
+  postJson<AudioScript>("/api/audio/script", req);
+
+export async function speakTurn(req: SpeakRequest): Promise<Uint8Array> {
+  const { pcmBase64 } = await postJson<{ pcmBase64: string }>(
+    "/api/audio/speak",
+    req,
+  );
+  const bin = atob(pcmBase64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }

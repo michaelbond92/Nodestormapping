@@ -5,6 +5,7 @@ import {
 } from "node:http";
 import { z } from "zod";
 import { loadLocalEnv } from "./env.ts";
+import { defaultVoices, writeScript } from "./audio.ts";
 import { defaultEmbedder } from "./embeddings.ts";
 import { expandNode } from "./expand.ts";
 import { fetchPage } from "./fetchUrl.ts";
@@ -24,6 +25,7 @@ const PORT = Number(process.env.PORT ?? 8787);
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const providers = defaultProviders();
 const embedder = defaultEmbedder();
+const voices = defaultVoices();
 
 const NodeSchema = z.object({
   id: z.string(),
@@ -62,15 +64,24 @@ const SourceSchema = z.object({
   embeddingModel: z.string().optional(),
 });
 
+const GraphSchema = z.object({
+  nodes: z.array(NodeSchema),
+  edges: z.array(
+    z.object({ id: z.string(), source: z.string(), target: z.string() }),
+  ),
+});
+
+const ProviderIdSchema = z.enum([
+  "claude-code",
+  "anthropic",
+  "openai",
+  "gemini",
+]);
+
 const ExpandRequestSchema = z.object({
-  graph: z.object({
-    nodes: z.array(NodeSchema),
-    edges: z.array(
-      z.object({ id: z.string(), source: z.string(), target: z.string() }),
-    ),
-  }),
+  graph: GraphSchema,
   targetId: z.string(),
-  provider: z.enum(["claude-code", "anthropic", "openai", "gemini"]),
+  provider: ProviderIdSchema,
   model: z.string().min(1),
   mode: z.enum(["breakdown", "generative"]),
   instruction: z.string().max(2000).optional(),
@@ -79,6 +90,24 @@ const ExpandRequestSchema = z.object({
 });
 
 const FetchUrlSchema = z.object({ url: z.string().min(1).max(4000) });
+
+const ScriptRequestSchema = z.object({
+  graph: GraphSchema,
+  nodeId: z.string(),
+  provider: ProviderIdSchema,
+  model: z.string().min(1),
+  format: z.enum(["deep-dive", "brief", "debate"]),
+  length: z.enum(["short", "default", "long"]),
+  focus: z.string().max(2000).optional(),
+  sources: z.array(SourceSchema).optional(),
+});
+
+const SpeakSchema = z.object({
+  voiceProvider: z.enum(["openai", "gemini"]),
+  speaker: z.enum(["A", "B"]),
+  format: z.enum(["deep-dive", "brief", "debate"]),
+  text: z.string().min(1).max(4000),
+});
 
 const OcrSchema = z.object({
   provider: z.enum(["claude-code", "anthropic", "openai", "gemini"]),
@@ -159,6 +188,38 @@ const server = createServer(async (req, res) => {
       if (!body.success) return send(res, 400, { error: "Invalid request" });
       const vectors = await embedder.embed(body.data.texts, body.data.kind);
       return send(res, 200, { model: embedder.model, vectors });
+    }
+    if (req.method === "GET" && req.url === "/api/audio/voices")
+      return send(
+        res,
+        200,
+        [...voices.values()].map((v) => ({ id: v.id, label: v.label })),
+      );
+    if (req.method === "POST" && req.url === "/api/audio/script") {
+      const body = ScriptRequestSchema.safeParse(await readJson(req));
+      if (!body.success)
+        return send(res, 400, {
+          error: "Invalid request",
+          issues: body.error.issues,
+        });
+      const provider = providers.get(body.data.provider)!;
+      const reason = await provider.unavailableReason();
+      if (reason)
+        return send(res, 503, {
+          error: `${provider.label} is not set up: ${reason}`,
+        });
+      return send(res, 200, await writeScript(provider, body.data));
+    }
+    if (req.method === "POST" && req.url === "/api/audio/speak") {
+      const body = SpeakSchema.safeParse(await readJson(req));
+      if (!body.success) return send(res, 400, { error: "Invalid request" });
+      const voice = voices.get(body.data.voiceProvider);
+      if (!voice)
+        return send(res, 503, {
+          error: "Audio needs OPENAI_API_KEY or GEMINI_API_KEY in .env.local.",
+        });
+      const pcm = await voice.speak(body.data);
+      return send(res, 200, { pcmBase64: Buffer.from(pcm).toString("base64") });
     }
     if (req.method === "POST" && req.url === "/api/ocr") {
       const body = OcrSchema.safeParse(await readJson(req));

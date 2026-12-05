@@ -228,3 +228,15 @@ button.link.pin-quote {
 button.link.pin-quote.on {
   color: #c2410c;
 }
+.audio-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.audio-result audio {
+  width: 100%;
+}
+.audio-result details p {
+  margin: 4px 0;
+}

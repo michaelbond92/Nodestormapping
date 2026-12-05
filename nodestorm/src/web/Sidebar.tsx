@@ -3,6 +3,7 @@ import { buildTieredContext, type Tier } from "../shared/context.ts";
 import { buildSourceContext, scopedSources } from "../shared/sources.ts";
 import type { ExpandMode, NodeKind } from "../shared/types.ts";
 import { useModelChoice } from "./providers.ts";
+import { AudioPanel } from "./AudioPanel.tsx";
 import { CitationsPanel, SourcesPanel } from "./SourcesPanel.tsx";
 import { toGraph, useMap } from "./store.ts";
 import { useExpand } from "./useExpand.ts";
@@ -266,6 +267,7 @@ export function Sidebar() {
           </ul>
         </>
       )}
+      <AudioPanel nodeId={item.id} choice={choice} />
     </aside>
   );
 }

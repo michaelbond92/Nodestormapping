@@ -62,6 +62,16 @@ How sources reach the model (`src/shared/sources.ts`):
 
 **Meaning search** (embeddings) is optional. With `OPENAI_API_KEY` or `GEMINI_API_KEY` set, new sources are indexed when added (OpenAI `text-embedding-3-small`, else Gemini `gemini-embedding-2`), and older ones get an "index" link. Set `NODESTORM_EMBEDDINGS=off` to turn it off. Without it, keyword search still works with every provider.
 
+### Audio overviews
+
+Select a node and use **Make audio** at the bottom of the sidebar. It covers that node and everything below it, plus its sources and pinned quotes.
+
+1. The AI provider you picked writes a script (two hosts, a one-host brief, or a debate; about 3, 6 or 10 minutes), using only the map and the sources.
+2. A speech model voices it one line at a time: OpenAI `gpt-4o-mini-tts` (voices marin and cedar) or Gemini `gemini-3.8-flash-tts` (Kore and Puck). This needs `OPENAI_API_KEY` or `GEMINI_API_KEY`; Claude has no speech model, so Claude Code can write the script but not voice it.
+3. The clips are joined into a WAV file you can play, download, or read as a transcript.
+
+The overview stays available while the page is open; it is not saved with the map. The voices are AI-generated, and the player says so.
+
 ### Eval: citations
 
 ```bash
