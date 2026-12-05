@@ -38,6 +38,7 @@ const child = {
   body: "Uses b-42",
   summary: "Uses b-42.",
   kind: "idea",
+  citations: [],
 };
 
 const request = (): GenerateRequest => ({
@@ -61,6 +62,12 @@ describe("expandNode", () => {
     models: [],
     defaultModel: "m",
     unavailableReason: async () => null,
+    webSearch: async () => {
+      throw new Error("unused");
+    },
+    transcribe: async () => {
+      throw new Error("not used");
+    },
     generate: async (req) => {
       seen.push(req);
       return {

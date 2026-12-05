@@ -12,6 +12,16 @@ export function MapNodeView({ id, data, selected }: NodeProps<FlowNode>) {
       <Handle type="target" position={Position.Top} />
       <div className="map-node-head">
         <span className="kind">{item.kind}</span>
+        {!!item.citations?.length && (
+          <span className="cites" title="Cites passages from your sources">
+            {item.citations.length} cited
+          </span>
+        )}
+        {!!item.sourceIds?.length && (
+          <span className="cites" title="Sources attached here">
+            {item.sourceIds.length} source{item.sourceIds.length > 1 ? "s" : ""}
+          </span>
+        )}
         {item.pinned && (
           <span className="pin" title="Pinned: always sent to the AI in full">
             pinned

@@ -1,13 +1,17 @@
 import { GoogleGenAI, type Content } from "@google/genai";
-import { readNode } from "../../src/shared/context.ts";
 import {
   emptyUsage,
   parseJson,
   ProviderError,
-  READ_NODE_DESCRIPTION,
+  TRANSCRIBE_PROMPT,
+  uniquePages,
+  WEB_SEARCH_PROMPT,
+  type WebPage,
+  withRetry,
   type GenerateRequest,
   type Provider,
 } from "./types.ts";
+import { runTool, toolsFor } from "./tools.ts";
 
 /** Gemini API with an API key. */
 export function geminiProvider(
@@ -41,34 +45,30 @@ export function geminiProvider(
 
       for (let round = 0; round <= req.maxToolRounds; round++) {
         const lastRound = round === req.maxToolRounds;
-        const res = await client.models.generateContent({
-          model: req.model,
-          contents,
-          config: {
-            systemInstruction: req.system,
-            responseMimeType: "application/json",
-            responseJsonSchema: req.schema,
-            ...(lastRound
-              ? {}
-              : {
-                  tools: [
-                    {
-                      functionDeclarations: [
-                        {
-                          name: "read_node",
-                          description: READ_NODE_DESCRIPTION,
-                          parametersJsonSchema: {
-                            type: "object",
-                            properties: { id: { type: "string" } },
-                            required: ["id"],
-                          },
-                        },
-                      ],
-                    },
-                  ],
-                }),
-          },
-        });
+        const res = await withRetry(() =>
+          client!.models.generateContent({
+            model: req.model,
+            contents,
+            config: {
+              systemInstruction: req.system,
+              responseMimeType: "application/json",
+              responseJsonSchema: req.schema,
+              ...(lastRound
+                ? {}
+                : {
+                    tools: [
+                      {
+                        functionDeclarations: toolsFor(req).map((t) => ({
+                          name: t.name,
+                          description: t.description,
+                          parametersJsonSchema: t.parameters,
+                        })),
+                      },
+                    ],
+                  }),
+            },
+          }),
+        );
         const meta = res.usageMetadata;
         usage.cacheReadTokens += meta?.cachedContentTokenCount ?? 0;
         usage.inputTokens +=
@@ -83,21 +83,21 @@ export function geminiProvider(
           if (modelTurn) contents.push(modelTurn);
           contents.push({
             role: "user",
-            parts: calls.map((call) => {
-              const id = call.args?.id;
-              const text =
-                typeof id === "string" ? readNode(req.graph, id) : null;
-              if (text && typeof id === "string") nodesRead.push(id);
-              return {
-                functionResponse: {
-                  id: call.id,
-                  name: call.name ?? "read_node",
-                  response: text
-                    ? { output: text }
-                    : { error: `No node with id ${String(id)}.` },
-                },
-              };
-            }),
+            parts: await Promise.all(
+              calls.map(async (call) => {
+                const out = await runTool(req, call.name ?? "", call.args);
+                nodesRead.push(...out.read);
+                return {
+                  functionResponse: {
+                    id: call.id,
+                    name: call.name ?? "read_node",
+                    response: out.ok
+                      ? { output: out.text }
+                      : { error: out.text },
+                  },
+                };
+              }),
+            ),
           });
           continue;
         }
@@ -117,6 +117,55 @@ export function geminiProvider(
       throw new ProviderError(
         "The model kept reading nodes without answering.",
       );
+    },
+    async transcribe(req) {
+      client ??= makeClient();
+      const res = await withRetry(() =>
+        client!.models.generateContent({
+          model: req.model,
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { inlineData: { mimeType: "image/png", data: req.pngBase64 } },
+                { text: TRANSCRIBE_PROMPT },
+              ],
+            },
+          ],
+        }),
+      );
+      const meta = res.usageMetadata;
+      const usage = emptyUsage();
+      usage.inputTokens = meta?.promptTokenCount ?? 0;
+      usage.outputTokens =
+        (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0);
+      return { text: (res.text ?? "").trim(), usage };
+    },
+    async webSearch(req) {
+      client ??= makeClient();
+      const res = await withRetry(() =>
+        client!.models.generateContent({
+          model: req.model,
+          contents: WEB_SEARCH_PROMPT(req.question),
+          config: { tools: [{ googleSearch: {} }] },
+        }),
+      );
+      const meta = res.usageMetadata;
+      const usage = emptyUsage();
+      usage.inputTokens = meta?.promptTokenCount ?? 0;
+      usage.outputTokens =
+        (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0);
+      // Grounding links are Google redirect URLs; the title holds the site name.
+      const chunks =
+        res.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+      const pages: WebPage[] = chunks.flatMap((c) =>
+        c.web?.uri ? [{ url: c.web.uri, title: c.web.title ?? c.web.uri }] : [],
+      );
+      return {
+        text: (res.text ?? "").trim(),
+        pages: uniquePages(pages),
+        usage,
+      };
     },
   };
 }

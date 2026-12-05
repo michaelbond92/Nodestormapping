@@ -2,10 +2,14 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readNode } from "../../src/shared/context.ts";
 import {
   emptyUsage,
   ProviderError,
+  TRANSCRIBE_PROMPT,
+  uniquePages,
+  WEB_SEARCH_PROMPT,
+  type WebPage,
+  readItem,
   type GenerateRequest,
   type Provider,
 } from "./types.ts";
@@ -34,6 +38,31 @@ export type RunClaude = (
     timeoutMs: number;
   },
 ) => Promise<RunResult>;
+
+const TRANSCRIPT_SCHEMA = {
+  type: "object",
+  properties: { text: { type: "string" } },
+  required: ["text"],
+  additionalProperties: false,
+};
+
+const WEB_SCHEMA = {
+  type: "object",
+  properties: {
+    text: { type: "string" },
+    pages: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { url: { type: "string" }, title: { type: "string" } },
+        required: ["url", "title"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["text", "pages"],
+  additionalProperties: false,
+};
 
 const CLAUDE_BIN = () => process.env.CLAUDE_BIN || "claude";
 const TIMEOUT_MS = 5 * 60_000;
@@ -72,7 +101,11 @@ function subscriptionEnv(): NodeJS.ProcessEnv {
 
 const READ_INSTRUCTIONS = `
 
-To read an earlier step in full, use the Read tool on nodes/<id>.md in the current folder, where <id> is the id shown in brackets. Only do this when a summary leaves out a detail you need. Do not use any other tool, and do not read files outside nodes/.`;
+To read an earlier step in full, use the Read tool on nodes/<id>.md in the current folder, where <id> is the id shown in brackets or a source passage id. Only do this when a summary leaves out a detail you need. Do not use any other tool, and do not read files outside nodes/.`;
+
+const SEARCH_INSTRUCTIONS = `
+
+Source passages are files in nodes/ named <passage id>.md. You may also use the Grep tool, only for this: to find passages about a topic you were not given, grep nodes/ for a few keywords, then Read the passages it finds. Do not Grep or Read outside nodes/.`;
 
 export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
   let available: Promise<string | null> | null = null;
@@ -100,20 +133,123 @@ export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
       );
       return available;
     },
+    async webSearch(req) {
+      const dir = await mkdtemp(join(tmpdir(), "nodestorm-web-"));
+      try {
+        const result = await run(
+          [
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--json-schema",
+            JSON.stringify(WEB_SCHEMA),
+            "--model",
+            req.model,
+            "--tools",
+            "WebSearch,WebFetch",
+            "--allowedTools",
+            "WebSearch,WebFetch",
+            "--permission-mode",
+            "dontAsk",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+            "--max-turns",
+            "12",
+          ],
+          {
+            stdin: `${WEB_SEARCH_PROMPT(req.question)}\n\nPut your findings in "text" and every page you relied on in "pages".`,
+            cwd: dir,
+            env: subscriptionEnv(),
+            timeoutMs: TIMEOUT_MS,
+          },
+        );
+        const parsed = parseStream(result);
+        const out = parsed.output as { text?: unknown; pages?: unknown };
+        const pages = Array.isArray(out.pages)
+          ? (out.pages as WebPage[]).filter(
+              (p) => typeof p?.url === "string" && typeof p?.title === "string",
+            )
+          : [];
+        return {
+          text: typeof out.text === "string" ? out.text.trim() : "",
+          pages: uniquePages(pages),
+          usage: parsed.usage,
+        };
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
+    async transcribe(req) {
+      const dir = await mkdtemp(join(tmpdir(), "nodestorm-ocr-"));
+      try {
+        await writeFile(
+          join(dir, "page.png"),
+          Buffer.from(req.pngBase64, "base64"),
+        );
+        const result = await run(
+          [
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--json-schema",
+            JSON.stringify(TRANSCRIPT_SCHEMA),
+            "--model",
+            req.model,
+            "--tools",
+            "Read",
+            "--allowedTools",
+            "Read",
+            "--permission-mode",
+            "dontAsk",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+            "--max-turns",
+            "3",
+          ],
+          {
+            stdin: `Use the Read tool on page.png in the current folder. ${TRANSCRIBE_PROMPT} Put the transcription in the "text" field.`,
+            cwd: dir,
+            env: subscriptionEnv(),
+            timeoutMs: TIMEOUT_MS,
+          },
+        );
+        const parsed = parseStream(result);
+        const text = (parsed.output as { text?: unknown }).text;
+        return {
+          text: typeof text === "string" ? text.trim() : "",
+          usage: parsed.usage,
+        };
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
     async generate(req: GenerateRequest) {
       const dir = await mkdtemp(join(tmpdir(), "nodestorm-"));
       try {
         await mkdir(join(dir, "nodes"));
+        const ids = [
+          ...req.graph.nodes.map((n) => n.id),
+          ...(req.sources ?? []).flatMap((s) => s.passages.map((p) => p.id)),
+        ];
         await Promise.all(
-          req.graph.nodes.map((n) =>
-            writeFile(
-              join(dir, "nodes", `${n.id}.md`),
-              readNode(req.graph, n.id) ?? "",
-            ),
+          ids.map((id) =>
+            writeFile(join(dir, "nodes", `${id}.md`), readItem(req, id) ?? ""),
           ),
         );
         const systemFile = join(dir, "system.md");
-        await writeFile(systemFile, req.system + READ_INSTRUCTIONS);
+        const canSearch = !!req.sources?.length;
+        await writeFile(
+          systemFile,
+          req.system +
+            READ_INSTRUCTIONS +
+            (canSearch ? SEARCH_INSTRUCTIONS : ""),
+        );
+        // Grep stands in for search_sources: Claude Code can't call this server's tools.
+        const tools = canSearch ? "Read,Grep" : "Read";
 
         const args = [
           "-p",
@@ -127,9 +263,9 @@ export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
           "--system-prompt-file",
           systemFile,
           "--tools",
-          "Read",
+          tools,
           "--allowedTools",
-          "Read",
+          tools,
           "--permission-mode",
           "dontAsk",
           "--strict-mcp-config",
