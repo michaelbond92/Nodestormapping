@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Node-based AI thinking canvas with tiered branch context.",
   "scripts": {
-    "dev": "concurrently -k -n api,web \"npm:dev:api\" \"npm:dev:web\"",
+    "dev": "concurrently -k -n api,sync,web \"npm:dev:api\" \"npm:sync\" \"npm:dev:web\"",
+    "sync": "tsx server/sync.ts",
     "dev:web": "vite",
     "dev:api": "tsx watch server/index.ts",
     "build": "tsc -p . && vite build",

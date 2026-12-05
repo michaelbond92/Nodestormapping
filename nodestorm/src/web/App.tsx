@@ -17,6 +17,12 @@ import { MapNodeView } from "./MapNodeView.tsx";
 import { loadLocal, saveLocal } from "./persist.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import { toGraph, toSaved, useMap } from "./store.ts";
+import {
+  defaultSyncUrl,
+  LiveSync,
+  newRoomId,
+  type SyncStatus,
+} from "./sync.ts";
 
 const nodeTypes: NodeTypes = { mapNode: MapNodeView } as NodeTypes;
 
@@ -57,6 +63,39 @@ function Canvas() {
     () => (localStorage.getItem(EDGE_KEY) as EdgeStyle | null) ?? "default",
   );
   const [exporting, setExporting] = useState(false);
+  const [sync, setSync] = useState<SyncStatus>({ state: "off" });
+  const live = useRef<LiveSync | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const startSync = (room: string, url: string, share: boolean) => {
+    live.current?.stop();
+    live.current = new LiveSync({ room, url, share, onStatus: setSync });
+  };
+
+  const shareLink = () => location.href;
+
+  const copyLink = async () => {
+    await navigator.clipboard.writeText(shareLink()).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const shareLive = async () => {
+    const params = new URLSearchParams(location.search);
+    const room = newRoomId();
+    params.set("room", room);
+    history.replaceState(null, "", `?${params}`);
+    startSync(room, params.get("sync") ?? defaultSyncUrl(), true);
+    await copyLink();
+  };
+
+  const leaveLive = () => {
+    live.current?.stop();
+    live.current = null;
+    const params = new URLSearchParams(location.search);
+    params.delete("room");
+    history.replaceState(null, "", params.size ? `?${params}` : location.pathname);
+  };
   const { fitView } = useReactFlow();
   const [loaded, setLoaded] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -67,6 +106,15 @@ function Canvas() {
       .then((saved) => saved && load(saved))
       .finally(() => setLoaded(true));
   }, [load]);
+
+  // Join a shared map from a link, after the local copy has loaded.
+  useEffect(() => {
+    if (!loaded) return;
+    const params = new URLSearchParams(location.search);
+    const room = params.get("room");
+    if (room) startSync(room, params.get("sync") ?? defaultSyncUrl(), false);
+    return () => live.current?.stop();
+  }, [loaded]);
 
   // Autosave, debounced by 2 seconds.
   useEffect(() => {
@@ -232,6 +280,21 @@ function Canvas() {
             <button onClick={() => setAssistantOpen(true)} title="Ctrl+K">
               Ask (Ctrl+K)
             </button>
+            {sync.state === "off" ? (
+              <button onClick={shareLive} title="Edit this map live with others, or on your other devices">
+                Share live
+              </button>
+            ) : (
+              <span className={`live live-${sync.state}`}>
+                {sync.state === "live"
+                  ? `Live, ${sync.peers} ${sync.peers === 1 ? "person" : "people"}`
+                  : sync.state === "connecting"
+                    ? "Connecting…"
+                    : `Offline: ${sync.reason} Retrying.`}
+                <button onClick={copyLink}>{copied ? "Copied" : "Copy link"}</button>
+                <button onClick={leaveLive}>Leave</button>
+              </span>
+            )}
             <button onClick={() => fileInput.current?.click()}>Import</button>
             <button
               onClick={() =>

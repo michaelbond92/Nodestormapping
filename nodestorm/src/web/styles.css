@@ -360,3 +360,23 @@ button.link.pin-quote.on {
   border-radius: 6px;
   background: #fff;
 }
+
+/* Live sync status */
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #fff;
+  font-size: 14px;
+}
+.live-live {
+  border-color: #2f9e44;
+  color: #2b8a3e;
+}
+.live-offline {
+  border-color: #e8590c;
+  color: #d9480f;
+}

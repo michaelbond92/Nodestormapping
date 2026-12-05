@@ -348,12 +348,27 @@ export const useMap = create<MapState>((set, get) => ({
     get().applyRemote(saved);
   },
 
-  applyRemote: (saved) =>
+  applyRemote: (saved) => {
+    // Keep what React Flow knows about nodes that are still here: size, selection, dragging.
+    const local = new Map(get().nodes.map((n) => [n.id, n]));
     set({
-      nodes: saved.nodes.map(({ x, y, ...item }) => flowNode(item, x, y)),
+      nodes: saved.nodes.map(({ x, y, ...item }) => {
+        const prev = local.get(item.id);
+        if (!prev) return flowNode(item, x, y);
+        const samePos = prev.position.x === x && prev.position.y === y;
+        const sameItem =
+          JSON.stringify(prev.data.item) === JSON.stringify(item);
+        if (samePos && sameItem) return prev;
+        return {
+          ...prev,
+          position: samePos ? prev.position : { x, y },
+          data: sameItem ? prev.data : { item },
+        };
+      }),
       edges: saved.edges.map((e) => ({ ...e })),
       sources: saved.sources ?? [],
-    }),
+    });
+  },
 
   clear: () => {
     get().checkpoint();

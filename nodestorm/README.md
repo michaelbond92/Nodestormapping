@@ -10,7 +10,7 @@ This folder is a standalone app. It does not touch the REA code in the rest of t
 cd nodestorm
 npm install
 cp .env.example .env.local   # add any API keys you have; leave the rest blank
-npm run dev                  # web on http://localhost:5173, API on localhost:8787
+npm run dev                  # web on http://localhost:5173, API on localhost:8787, sync on localhost:8788
 ```
 
 Pick the AI provider and model in the sidebar. The choice is remembered.
@@ -44,7 +44,7 @@ It runs `claude -p` (headless Claude Code) for each expansion, so it uses your l
 
 ## What's in Phase 2: sources with cited answers
 
-- **Add sources** in the sidebar: a PDF, a Markdown or text file, or a web link. PDFs are read in your browser; links are fetched by the local server.
+- **Add sources** in the sidebar: a PDF, a Word file (.docx), a Markdown, text or CSV file, an image, or a web link. PDFs and Word files are read in your browser; links are fetched by the local server; images are read by the AI provider you picked. CSV rows become one line each, with every value labeled by its column.
 - **Scanned PDFs** (no text layer) are read page by page with the AI provider you picked, after you confirm. Each page is one request, up to 100 pages.
 - **Attach** a source to a node with its checkbox. It then applies to that node and everything below it, like a pinned fact.
 - **Citations**: every AI node can cite passages with a short quote. The server checks each quote against the passage text and drops any that don't match, so a citation you see is a real quote. Nodes show "N cited"; select one to open each passage with the quote highlighted.
@@ -120,6 +120,31 @@ Offline results (cap 4,000 tokens, 24 cases):
 
 Tiered context stays flat as depth grows; full chain grows linearly. The 29% of cases where the detail is only reachable through `read_node` are what the live run measures: whether the model fetches it, and what that costs in extra calls.
 
+## What's in Phase 3: thinking tools, sharing and export
+
+- **Ask me first** (decision mode): before expanding, the AI asks 2 to 4 multiple-choice questions. Each answer becomes a pinned decision node chained under the selected node, and the expansion runs under the last one, so your answers bind the whole branch.
+- **Ask (Ctrl+K or Cmd+K)**: chat about the map. The assistant sees an outline of every node and the selected branch, and can propose new nodes; each waits for your **Add** or **Skip**. **Suggest next steps** asks for gaps and open questions.
+- **Storm**: 2 to 4 models (mix providers, or two models of one) debate the selected node for up to 3 rounds. After each round the moderator (the model picked under Expand) checks for consensus and stops early when they agree, then writes a report node: the answer, where they agree, and what's still disputed.
+- **Research on the web**: the model plans 2 to 4 search questions, answers each with its provider's own web search (OpenAI web search, Gemini Google Search grounding, Claude's web search tool, or Claude Code's WebSearch and WebFetch), then writes a report node with linked sources. Every page gets a 0 to 100 trust score with a reason; pages under 40, or not used, are listed as dropped. The report has an overall quality score. Only pages the search really returned can be kept.
+- **Undo and redo**: Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y (Cmd on a Mac), or the toolbar buttons. Typing in one node counts as one step. Text fields keep their own undo.
+- **Path highlighting**: selecting a node outlines the path up to its root.
+- **Link styles**: curved, rounded steps, steps or straight.
+- **Export** as PNG, PDF (an overview page, then readable tiles for large maps), Word (one heading per node, nested by depth, with quotes), Markdown or JSON.
+
+### Live sharing
+
+**Share live** in the toolbar starts a shared copy of the map on Nodestorm's own small sync server (`npm run sync`, started by `npm run dev`) and copies a link. Anyone who opens the link sees edits as they happen, and the toolbar shows how many people are in. There are no accounts: the link holds a random 22-character room id, so treat it like a password. Edits made offline merge when you reconnect. **Leave** stops syncing; your copy stays.
+
+- The sync server only relays and stores maps (in `.nodestorm-sync/`, gitignored). It holds no API keys and runs no models, so it is safe to expose, unlike the API server.
+- To share with other devices on your network, run it with `NODESTORM_SYNC_HOST=0.0.0.0`. Each person runs Nodestorm with their own provider, and adds `&sync=ws://<your computer's address>:8788` to the link. Beyond your network, run it on a server behind HTTPS and use `wss://`.
+- Selection, undo history and AI settings stay per person.
+
+### What's not built
+
+- **Mermaid diagrams and "journey" narrative context**: the tiered branch context already covers what they were for.
+- **Folder nodes, Excel and PowerPoint import, interactive audio (talking back to the hosts), hosted accounts**: not built. Ask if you want any of them.
+- **Live API runs**: tested against fake providers only so far.
+
 ## Tests
 
 ```bash
@@ -131,8 +156,8 @@ npm run typecheck
 
 ```
 src/shared/   types, tiered context builder, sources (splitting, search, citation checks), summary fallback
-src/web/      React app: canvas, node view, sidebar, store, layout, autosave, export
-server/       local API server, the expand call, and providers/ (claudeCode, openai, gemini, anthropic)
+src/web/      React app: canvas, node view, sidebar, store (with undo), assistant, feature panels, live sync, export
+server/       local API server, expand, features (clarify, assistant, storm, research), sync server, and providers/
 eval/         synthetic deep trees and the comparison runner
 tests/        vitest (*.spec.ts, so the REA test runner ignores them)
 ```
