@@ -173,7 +173,10 @@ export function StormPanel({
 }) {
   const usable = providers.filter((p) => !p.unavailableReason);
   const defaults = (): ModelRef[] => {
-    const picks = usable.map((p) => ({ provider: p.id, model: p.defaultModel }));
+    const picks = usable.map((p) => ({
+      provider: p.id,
+      model: p.defaultModel,
+    }));
     // With one provider, debate two of its models.
     if (picks.length === 1 && usable[0]!.models.length > 1)
       picks.push({ provider: usable[0]!.id, model: usable[0]!.models[1]!.id });
@@ -234,12 +237,20 @@ export function StormPanel({
   };
 
   const setAt = (i: number, value: string) => {
-    const [provider, model] = value.split("|") as [ModelRef["provider"], string];
-    setParticipants(participants.map((p, j) => (j === i ? { provider, model } : p)));
+    const [provider, model] = value.split("|") as [
+      ModelRef["provider"],
+      string,
+    ];
+    setParticipants(
+      participants.map((p, j) => (j === i ? { provider, model } : p)),
+    );
   };
 
   const options = usable.flatMap((p) =>
-    p.models.map((m) => ({ value: `${p.id}|${m.id}`, label: `${p.label}: ${m.label}` })),
+    p.models.map((m) => ({
+      value: `${p.id}|${m.id}`,
+      label: `${p.label}: ${m.label}`,
+    })),
   );
 
   return (
@@ -260,7 +271,9 @@ export function StormPanel({
           {participants.length > 2 && (
             <button
               aria-label="Remove participant"
-              onClick={() => setParticipants(participants.filter((_, j) => j !== i))}
+              onClick={() =>
+                setParticipants(participants.filter((_, j) => j !== i))
+              }
             >
               ×
             </button>
@@ -271,7 +284,10 @@ export function StormPanel({
         {participants.length < 4 && options.length > 0 && (
           <button
             onClick={() =>
-              setParticipants([...participants, participants[0] ?? defaults()[0]!])
+              setParticipants([
+                ...participants,
+                participants[0] ?? defaults()[0]!,
+              ])
             }
           >
             Add model
@@ -279,7 +295,10 @@ export function StormPanel({
         )}
         <label>
           Rounds
-          <select value={rounds} onChange={(e) => setRounds(Number(e.target.value))}>
+          <select
+            value={rounds}
+            onChange={(e) => setRounds(Number(e.target.value))}
+          >
             {[1, 2, 3].map((n) => (
               <option key={n}>{n}</option>
             ))}
@@ -343,7 +362,9 @@ export function researchBody(r: ResearchResponse): string {
     `**Quality ${r.quality}/100.** ${r.qualityReason}`,
     `**Questions searched**\n${r.questions.map((q) => `- ${q}`).join("\n")}`,
     kept.length ? `**Sources kept**\n${kept.map(line).join("\n")}` : "",
-    dropped.length ? `**Sources dropped**\n${dropped.map(line).join("\n")}` : "",
+    dropped.length
+      ? `**Sources dropped**\n${dropped.map(line).join("\n")}`
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");

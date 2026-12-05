@@ -1,10 +1,6 @@
 import { z } from "zod";
 import type { MapGraph } from "../src/shared/types.ts";
-import {
-  ProviderError,
-  type Provider,
-  type Usage,
-} from "./providers/types.ts";
+import { ProviderError, type Provider, type Usage } from "./providers/types.ts";
 
 /**
  * One structured answer from any provider. The features built after expand

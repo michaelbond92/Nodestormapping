@@ -224,7 +224,13 @@ export function Sidebar() {
           mode={mode}
           instruction={instruction}
           expand={(targetId) =>
-            expand(targetId, choice, mode, instruction, hasSources && sourceOnly)
+            expand(
+              targetId,
+              choice,
+              mode,
+              instruction,
+              hasSources && sourceOnly,
+            )
           }
           onDone={(outcome) => {
             setStatus(outcome);

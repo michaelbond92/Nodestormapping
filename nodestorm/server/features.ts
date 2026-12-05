@@ -14,7 +14,11 @@ import type {
 } from "../src/shared/features.ts";
 import type { MapGraph } from "../src/shared/types.ts";
 import { ask } from "./ask.ts";
-import { ProviderError, type Provider, type WebPage } from "./providers/types.ts";
+import {
+  ProviderError,
+  type Provider,
+  type WebPage,
+} from "./providers/types.ts";
 
 /**
  * Decision mode, the canvas assistant, storms and web research. Each one is a
@@ -117,7 +121,9 @@ export function mapOutline(graph: MapGraph): string {
   const left = graph.nodes.length - seen.size;
   return (
     lines.join("\n") +
-    (left > 0 ? `\n(${left} more nodes not shown; read_node can fetch any id.)` : "")
+    (left > 0
+      ? `\n(${left} more nodes not shown; read_node can fetch any id.)`
+      : "")
   );
 }
 
@@ -178,7 +184,10 @@ export async function assistant(
 
 const STORM_SYSTEM = `You are one participant in a structured debate between AI models about a node on a person's thinking canvas. Give your own honest, specific view. In later rounds, read the other participants' positions: keep what you still believe, concede points that were shown to be right, and say plainly where you still disagree and why. Don't flatter the others or repeat them. Keep "position" under 150 words and give 2 to 5 short "points".`;
 
-const TurnSchema = z.object({ position: z.string(), points: z.array(z.string()) });
+const TurnSchema = z.object({
+  position: z.string(),
+  points: z.array(z.string()),
+});
 
 const MODERATOR_SYSTEM = `You moderate a debate between AI models about a node on a person's thinking canvas. Judge only what the participants said. Consensus means they agree on the main answer, even if details differ.`;
 
@@ -345,7 +354,9 @@ export async function research(
       return { question, ...found };
     }),
   );
-  const ok = findings.flatMap((f) => (f.status === "fulfilled" ? [f.value] : []));
+  const ok = findings.flatMap((f) =>
+    f.status === "fulfilled" ? [f.value] : [],
+  );
   if (!ok.length) {
     const why = findings.find((f) => f.status === "rejected") as
       | PromiseRejectedResult

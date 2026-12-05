@@ -105,7 +105,10 @@ export function createSyncServer(dataDir: string): SyncServer {
     }
     res.writeHead(404).end();
   });
-  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_MESSAGE_BYTES,
+  });
 
   server.on("upgrade", (req, socket, head) => {
     // Accept /room/<id>, and /sync/room/<id> when a dev proxy passes the prefix through.
@@ -172,7 +175,10 @@ export function createSyncServer(dataDir: string): SyncServer {
 }
 
 // Run directly: `npm run sync`.
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   loadLocalEnv();
   const host = process.env.NODESTORM_SYNC_HOST ?? "127.0.0.1";
   const port = Number(process.env.NODESTORM_SYNC_PORT ?? 8788);
@@ -182,7 +188,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   );
   const sync = createSyncServer(dir);
   sync.server.listen(port, host, () =>
-    console.log(`nodestorm sync on ws://${host}:${port}, saving maps in ${dir}`),
+    console.log(
+      `nodestorm sync on ws://${host}:${port}, saving maps in ${dir}`,
+    ),
   );
   const stop = () => void sync.close().then(() => process.exit(0));
   process.on("SIGINT", stop);

@@ -136,7 +136,11 @@ export const useMap = create<MapState>((set, get) => ({
 
   checkpoint: (key) => {
     const now = Date.now();
-    if (key && key === lastCheckpoint.key && now - lastCheckpoint.at < COALESCE_MS) {
+    if (
+      key &&
+      key === lastCheckpoint.key &&
+      now - lastCheckpoint.at < COALESCE_MS
+    ) {
       lastCheckpoint.at = now;
       return;
     }
@@ -318,15 +322,16 @@ export const useMap = create<MapState>((set, get) => ({
     const x = parent?.position.x ?? 0;
     const y = parent?.position.y ?? 0;
     const created = chain.map((c, i) =>
-      flowNode(makeItem(c.title, c.body, c.kind, c.summary), x, y + (i + 1) * 180),
+      flowNode(
+        makeItem(c.title, c.body, c.kind, c.summary),
+        x,
+        y + (i + 1) * 180,
+      ),
     );
     const ids = [parentId, ...created.map((c) => c.id)];
     set((s) => ({
       nodes: [...s.nodes, ...created],
-      edges: [
-        ...s.edges,
-        ...created.map((c, i) => flowEdge(ids[i]!, c.id)),
-      ],
+      edges: [...s.edges, ...created.map((c, i) => flowEdge(ids[i]!, c.id))],
     }));
     return created.map((c) => c.id);
   },

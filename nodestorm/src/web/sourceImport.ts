@@ -44,13 +44,28 @@ export async function sourceFromFile(
     return makeSource(title, name, "docx", value);
   }
   if (/\.(csv|tsv)$/i.test(name))
-    return makeSource(title, name, "csv", csvToText(await file.text(), /\.tsv$/i.test(name) ? "\t" : ","));
+    return makeSource(
+      title,
+      name,
+      "csv",
+      csvToText(await file.text(), /\.tsv$/i.test(name) ? "\t" : ","),
+    );
   if (file.type.startsWith("image/") || IMAGE.test(name)) {
-    if (!choice) throw new Error("Pick a provider first: it reads the text in the image.");
-    const text = await ocrPage(choice.provider, choice.model, await imageToPng(file));
+    if (!choice)
+      throw new Error("Pick a provider first: it reads the text in the image.");
+    const text = await ocrPage(
+      choice.provider,
+      choice.model,
+      await imageToPng(file),
+    );
     return makeSource(title, name, "image", text);
   }
-  return makeSource(title, name, /\.(md|markdown)$/i.test(name) ? "markdown" : "text", await file.text());
+  return makeSource(
+    title,
+    name,
+    /\.(md|markdown)$/i.test(name) ? "markdown" : "text",
+    await file.text(),
+  );
 }
 
 export const ACCEPTED_FILES =
@@ -100,7 +115,10 @@ export function csvToText(text: string, sep = ","): string {
     .map(
       (r, i) =>
         `Row ${i + 1}: ${header
-          .map((h, j) => `${h.trim() || `Column ${j + 1}`}: ${(r[j] ?? "").trim()}`)
+          .map(
+            (h, j) =>
+              `${h.trim() || `Column ${j + 1}`}: ${(r[j] ?? "").trim()}`,
+          )
           .join("; ")}.`,
     )
     .join("\n\n");

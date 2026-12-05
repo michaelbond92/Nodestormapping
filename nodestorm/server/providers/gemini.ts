@@ -161,7 +161,11 @@ export function geminiProvider(
       const pages: WebPage[] = chunks.flatMap((c) =>
         c.web?.uri ? [{ url: c.web.uri, title: c.web.title ?? c.web.uri }] : [],
       );
-      return { text: (res.text ?? "").trim(), pages: uniquePages(pages), usage };
+      return {
+        text: (res.text ?? "").trim(),
+        pages: uniquePages(pages),
+        usage,
+      };
     },
   };
 }

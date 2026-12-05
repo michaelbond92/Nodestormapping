@@ -22,7 +22,9 @@ const map = (titles: string[]): SavedMap => ({
     x: i * 10,
     y: 0,
   })),
-  edges: titles.slice(1).map((_, i) => ({ id: `e${i}`, source: "n0", target: `n${i + 1}` })),
+  edges: titles
+    .slice(1)
+    .map((_, i) => ({ id: `e${i}`, source: "n0", target: `n${i + 1}` })),
   sources: [],
 });
 
@@ -48,15 +50,29 @@ describe("map document", () => {
     writeToDoc(a, map(["Root"]));
     Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
     const fromA = readFromDoc(a);
-    fromA.nodes.push({ ...fromA.nodes[0]!, id: "fromA", title: "From A", createdAt: 5 });
+    fromA.nodes.push({
+      ...fromA.nodes[0]!,
+      id: "fromA",
+      title: "From A",
+      createdAt: 5,
+    });
     writeToDoc(a, fromA);
     const fromB = readFromDoc(b);
-    fromB.nodes.push({ ...fromB.nodes[0]!, id: "fromB", title: "From B", createdAt: 6 });
+    fromB.nodes.push({
+      ...fromB.nodes[0]!,
+      id: "fromB",
+      title: "From B",
+      createdAt: 6,
+    });
     writeToDoc(b, fromB);
     Y.applyUpdate(a, Y.encodeStateAsUpdate(b));
     Y.applyUpdate(b, Y.encodeStateAsUpdate(a));
     expect(readFromDoc(a)).toEqual(readFromDoc(b));
-    expect(readFromDoc(a).nodes.map((n) => n.title)).toEqual(["Root", "From A", "From B"]);
+    expect(readFromDoc(a).nodes.map((n) => n.title)).toEqual([
+      "Root",
+      "From A",
+      "From B",
+    ]);
   });
 });
 
@@ -99,7 +115,8 @@ describe("sync server", () => {
   }
 
   const until = async (check: () => boolean) => {
-    for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 100 && !check(); i++)
+      await new Promise((r) => setTimeout(r, 20));
     expect(check()).toBe(true);
   };
 
@@ -122,7 +139,10 @@ describe("sync server", () => {
     const port2 = await start();
     const c = client(port2, ROOM);
     await c.ready;
-    expect(readFromDoc(c.doc).nodes.map((n) => n.title)).toEqual(["Shared root", "Idea"]);
+    expect(readFromDoc(c.doc).nodes.map((n) => n.title)).toEqual([
+      "Shared root",
+      "Idea",
+    ]);
     c.ws.close();
   });
 

@@ -21,14 +21,26 @@ describe("CSV import", () => {
 
 describe("undo and redo", () => {
   beforeEach(() => {
-    useMap.setState({ nodes: [], edges: [], sources: [], past: [], future: [] });
+    useMap.setState({
+      nodes: [],
+      edges: [],
+      sources: [],
+      past: [],
+      future: [],
+    });
   });
 
   it("steps back and forward through changes", () => {
     const s = useMap.getState();
     const root = s.addRoot("Trip");
     useMap.getState().addChildren(root, [
-      { title: "Flights", body: "", summary: "", kind: "idea", citations: [] },
+      {
+        title: "Flights",
+        body: "",
+        summary: "",
+        kind: "idea",
+        citations: [],
+      },
     ]);
     expect(useMap.getState().nodes).toHaveLength(2);
     useMap.getState().undo();
@@ -43,7 +55,8 @@ describe("undo and redo", () => {
 
   it("treats a burst of typing in one node as one step, and a new change clears redo", () => {
     const root = useMap.getState().addRoot("A");
-    for (const t of ["Ab", "Abc", "Abcd"]) useMap.getState().updateItem(root, { title: t });
+    for (const t of ["Ab", "Abc", "Abcd"])
+      useMap.getState().updateItem(root, { title: t });
     useMap.getState().undo();
     expect(useMap.getState().nodes[0]!.data.item.title).toBe("A");
     useMap.getState().updateItem(root, { title: "Z" });
@@ -53,8 +66,20 @@ describe("undo and redo", () => {
   it("chains decision answers one under the other", () => {
     const root = useMap.getState().addRoot("Pick a stack");
     const ids = useMap.getState().addChain(root, [
-      { title: "Small team", body: "", summary: "", kind: "decision", citations: [] },
-      { title: "Ship in May", body: "", summary: "", kind: "decision", citations: [] },
+      {
+        title: "Small team",
+        body: "",
+        summary: "",
+        kind: "decision",
+        citations: [],
+      },
+      {
+        title: "Ship in May",
+        body: "",
+        summary: "",
+        kind: "decision",
+        citations: [],
+      },
     ]);
     const { edges, nodes } = useMap.getState();
     expect(edges.map((e) => [e.source, e.target])).toEqual([
@@ -62,6 +87,8 @@ describe("undo and redo", () => {
       [ids[0], ids[1]],
     ]);
     expect(nodes.find((n) => n.id === ids[1])!.data.item.pinned).toBe(true);
-    expect(toMarkdown(toSaved(nodes, edges))).toContain("    - **Ship in May** (pinned)");
+    expect(toMarkdown(toSaved(nodes, edges))).toContain(
+      "    - **Ship in May** (pinned)",
+    );
   });
 });

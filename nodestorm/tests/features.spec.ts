@@ -28,7 +28,11 @@ const node = (id: string, title: string): MapNode => ({
 });
 
 const graph: MapGraph = {
-  nodes: [node("root", "Open a bakery"), node("a", "Location"), node("b", "Menu")],
+  nodes: [
+    node("root", "Open a bakery"),
+    node("a", "Location"),
+    node("b", "Menu"),
+  ],
   edges: [
     { id: "e1", source: "root", target: "a" },
     { id: "e2", source: "root", target: "b" },
@@ -37,7 +41,10 @@ const graph: MapGraph = {
 
 function fake(
   answer: (req: GenerateRequest) => unknown,
-  web?: (req: WebSearchRequest) => { text: string; pages: { url: string; title: string }[] },
+  web?: (req: WebSearchRequest) => {
+    text: string;
+    pages: { url: string; title: string }[];
+  },
 ): Provider & { calls: GenerateRequest[] } {
   const calls: GenerateRequest[] = [];
   return {
@@ -50,7 +57,10 @@ function fake(
     transcribe: async () => {
       throw new Error("unused");
     },
-    webSearch: async (req) => ({ ...(web?.(req) ?? { text: "", pages: [] }), usage: emptyUsage() }),
+    webSearch: async (req) => ({
+      ...(web?.(req) ?? { text: "", pages: [] }),
+      usage: emptyUsage(),
+    }),
     generate: async (req) => {
       calls.push(req);
       return { output: answer(req), nodesRead: [], usage: emptyUsage() };
@@ -63,8 +73,13 @@ describe("strictSchema", () => {
     const s = strictSchema(
       z.object({ a: z.string().max(3), b: z.array(z.number().min(0)).min(1) }),
     );
-    expect(JSON.stringify(s)).not.toMatch(/maxLength|minItems|minimum|\$schema/);
-    expect(s).toMatchObject({ required: ["a", "b"], additionalProperties: false });
+    expect(JSON.stringify(s)).not.toMatch(
+      /maxLength|minItems|minimum|\$schema/,
+    );
+    expect(s).toMatchObject({
+      required: ["a", "b"],
+      additionalProperties: false,
+    });
   });
 });
 
@@ -72,11 +87,21 @@ describe("clarify", () => {
   it("keeps 2 to 4 options and drops questions without real choices", async () => {
     const p = fake(() => ({
       questions: [
-        { question: "Budget?", why: "Sets scale", options: ["<50k", "50-200k", ">200k", "unsure", "extra"] },
+        {
+          question: "Budget?",
+          why: "Sets scale",
+          options: ["<50k", "50-200k", ">200k", "unsure", "extra"],
+        },
         { question: "Only one?", why: "x", options: ["yes"] },
       ],
     }));
-    const out = await clarify(p, { graph, targetId: "a", provider: "anthropic", model: "m", mode: "breakdown" });
+    const out = await clarify(p, {
+      graph,
+      targetId: "a",
+      provider: "anthropic",
+      model: "m",
+      mode: "breakdown",
+    });
     expect(out.questions).toHaveLength(1);
     expect(out.questions[0]!.options).toHaveLength(4);
     expect(p.calls[0]!.prompt).toContain("break the selected node");
@@ -84,7 +109,16 @@ describe("clarify", () => {
 
   it("refuses a node that is gone", async () => {
     await expect(
-      clarify(fake(() => ({})), { graph, targetId: "zz", provider: "anthropic", model: "m", mode: "breakdown" }),
+      clarify(
+        fake(() => ({})),
+        {
+          graph,
+          targetId: "zz",
+          provider: "anthropic",
+          model: "m",
+          mode: "breakdown",
+        },
+      ),
     ).rejects.toThrow(/no longer exists/);
   });
 });
@@ -94,7 +128,12 @@ describe("assistant", () => {
     const p = fake(() => ({
       reply: "Try these.",
       proposals: [
-        { parentId: "a", title: "Foot traffic", body: "Count it.", kind: "idea" },
+        {
+          parentId: "a",
+          title: "Foot traffic",
+          body: "Count it.",
+          kind: "idea",
+        },
         { parentId: "ghost", title: "Lost", body: "", kind: "idea" },
       ],
     }));
@@ -123,48 +162,69 @@ describe("assistant", () => {
 describe("storm", () => {
   it("stops early on consensus and writes a report", async () => {
     const p = fake((req) => {
-      if (req.schemaName === "position") return { position: "Go north", points: ["rent"] };
+      if (req.schemaName === "position")
+        return { position: "Go north", points: ["rent"] };
       if (req.schemaName === "consensus_check")
         return { consensus: true, agreements: ["north"], disagreements: [] };
       return { title: "Go north", body: "Both agree.", summary: "North wins." };
     });
     const events: StormEvent[] = [];
-    await storm(() => p, {
-      graph,
-      targetId: "a",
-      participants: [
-        { provider: "anthropic", model: "x" },
-        { provider: "openai", model: "y" },
-      ],
-      moderator: { provider: "anthropic", model: "x" },
-      rounds: 3,
-    }, (e) => events.push(e));
-    expect(events.map((e) => e.type)).toEqual(["turn", "turn", "check", "report"]);
+    await storm(
+      () => p,
+      {
+        graph,
+        targetId: "a",
+        participants: [
+          { provider: "anthropic", model: "x" },
+          { provider: "openai", model: "y" },
+        ],
+        moderator: { provider: "anthropic", model: "x" },
+        rounds: 3,
+      },
+      (e) => events.push(e),
+    );
+    expect(events.map((e) => e.type)).toEqual([
+      "turn",
+      "turn",
+      "check",
+      "report",
+    ]);
     expect(events.at(-1)).toMatchObject({ report: { consensus: true } });
   });
 
   it("shows later rounds the earlier positions and survives one failed participant", async () => {
     let round = 0;
     const good = fake((req) => {
-      if (req.schemaName === "position") return { position: `p${req.prompt.includes("Debate so far") ? 2 : 1}`, points: [] };
-      if (req.schemaName === "consensus_check") return { consensus: ++round > 1, agreements: [], disagreements: [] };
+      if (req.schemaName === "position")
+        return {
+          position: `p${req.prompt.includes("Debate so far") ? 2 : 1}`,
+          points: [],
+        };
+      if (req.schemaName === "consensus_check")
+        return { consensus: ++round > 1, agreements: [], disagreements: [] };
       return { title: "t", body: "b", summary: "s" };
     });
     const bad = fake(() => {
       throw new Error("boom");
     });
     const events: StormEvent[] = [];
-    await storm((id) => (id === "openai" ? bad : good), {
-      graph,
-      targetId: "a",
-      participants: [
-        { provider: "anthropic", model: "x" },
-        { provider: "openai", model: "y" },
-      ],
-      moderator: { provider: "anthropic", model: "x" },
-      rounds: 2,
-    }, (e) => events.push(e));
-    const turns = events.flatMap((e) => (e.type === "turn" ? [e.turn.position] : []));
+    await storm(
+      (id) => (id === "openai" ? bad : good),
+      {
+        graph,
+        targetId: "a",
+        participants: [
+          { provider: "anthropic", model: "x" },
+          { provider: "openai", model: "y" },
+        ],
+        moderator: { provider: "anthropic", model: "x" },
+        rounds: 2,
+      },
+      (e) => events.push(e),
+    );
+    const turns = events.flatMap((e) =>
+      e.type === "turn" ? [e.turn.position] : [],
+    );
     expect(turns).toEqual(["p1", "p2"]);
     expect(events.filter((e) => e.type === "error")).toHaveLength(2);
   });
@@ -183,9 +243,24 @@ describe("research", () => {
               quality: 140,
               qualityReason: "Good",
               sources: [
-                { url: "https://a.org", score: 90, reason: "Official", kept: true },
-                { url: "https://blog.biz", score: 20, reason: "Ad", kept: true },
-                { url: "https://made-up.com", score: 99, reason: "?", kept: true },
+                {
+                  url: "https://a.org",
+                  score: 90,
+                  reason: "Official",
+                  kept: true,
+                },
+                {
+                  url: "https://blog.biz",
+                  score: 20,
+                  reason: "Ad",
+                  kept: true,
+                },
+                {
+                  url: "https://made-up.com",
+                  score: 99,
+                  reason: "?",
+                  kept: true,
+                },
               ],
             },
       (req) => ({
@@ -199,7 +274,11 @@ describe("research", () => {
       }),
     );
     const events: ResearchEvent[] = [];
-    const out = await research(p, { graph, targetId: "b", provider: "anthropic", model: "m" }, (e) => events.push(e));
+    const out = await research(
+      p,
+      { graph, targetId: "b", provider: "anthropic", model: "m" },
+      (e) => events.push(e),
+    );
     expect(out.quality).toBe(100);
     expect(out.sources.map((s) => [s.url, s.kept])).toEqual([
       ["https://a.org", true],
@@ -207,6 +286,8 @@ describe("research", () => {
       ["https://c.net", false],
     ]);
     expect(events.filter((e) => e.type === "searched")).toHaveLength(2);
-    expect(p.calls.at(-1)!.prompt).toContain("found for Bakery margins in 2026");
+    expect(p.calls.at(-1)!.prompt).toContain(
+      "found for Bakery margins in 2026",
+    );
   });
 });

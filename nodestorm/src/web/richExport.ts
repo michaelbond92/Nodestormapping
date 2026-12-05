@@ -1,8 +1,4 @@
-import {
-  getNodesBounds,
-  getViewportForBounds,
-  type Node,
-} from "@xyflow/react";
+import { getNodesBounds, getViewportForBounds, type Node } from "@xyflow/react";
 import {
   AlignmentType,
   Document,
@@ -39,7 +35,14 @@ export async function mapToPng(
   if (side * scale > MAX_SIDE) scale = MAX_SIDE / side;
   const width = Math.ceil((bounds.width + PADDING * 2) * scale);
   const height = Math.ceil((bounds.height + PADDING * 2) * scale);
-  const { x, y, zoom } = getViewportForBounds(bounds, width, height, 0.01, 4, PADDING * scale);
+  const { x, y, zoom } = getViewportForBounds(
+    bounds,
+    width,
+    height,
+    0.01,
+    4,
+    PADDING * scale,
+  );
   // html-to-image drops the CSS that colors edge paths, so copy it onto them while rendering.
   const paths = [
     ...viewport.querySelectorAll<SVGPathElement>(".react-flow__edge-path"),
@@ -134,7 +137,11 @@ export async function pdfBlob(nodes: Node[]): Promise<Blob> {
           boxH,
         );
         pdf.setFontSize(8);
-        pdf.text(`Row ${r + 1} of ${rows}, column ${c + 1} of ${cols}`, margin, pageH - 8);
+        pdf.text(
+          `Row ${r + 1} of ${rows}, column ${c + 1} of ${cols}`,
+          margin,
+          pageH - 8,
+        );
       }
   }
   return pdf.output("blob");
@@ -171,11 +178,16 @@ export async function docxBlob(map: SavedMap): Promise<Blob> {
         heading: HEADINGS[Math.min(depth, HEADINGS.length - 1)],
         children: [
           new TextRun(n.title || "Untitled"),
-          ...(n.pinned ? [new TextRun({ text: "  (pinned)", italics: true })] : []),
+          ...(n.pinned
+            ? [new TextRun({ text: "  (pinned)", italics: true })]
+            : []),
         ],
       }),
     );
-    for (const line of n.body.trim().split("\n").filter((l) => l.trim())) {
+    for (const line of n.body
+      .trim()
+      .split("\n")
+      .filter((l) => l.trim())) {
       const bullet = /^\s*[-*]\s+/.test(line);
       children.push(
         new Paragraph({

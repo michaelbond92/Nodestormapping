@@ -35,7 +35,10 @@ export function Assistant({ onClose }: { onClose: () => void }) {
 
   const send = async (message: string) => {
     if (!choice || !message.trim()) return;
-    const history: Entry[] = [...entries, { role: "user", text: message.trim() }];
+    const history: Entry[] = [
+      ...entries,
+      { role: "user", text: message.trim() },
+    ];
     setEntries(history);
     setText("");
     setBusy(true);
@@ -71,9 +74,17 @@ export function Assistant({ onClose }: { onClose: () => void }) {
     if (add) {
       const store = useMap.getState();
       if (!store.nodes.some((n) => n.id === p.parentId))
-        return setError("That node was deleted, so the proposal can't be added.");
+        return setError(
+          "That node was deleted, so the proposal can't be added.",
+        );
       store.addChildren(p.parentId, [
-        { title: p.title, body: p.body, kind: p.kind, summary: "", citations: [] },
+        {
+          title: p.title,
+          body: p.body,
+          kind: p.kind,
+          summary: "",
+          citations: [],
+        },
       ]);
       const { nodes, edges, setPositions } = useMap.getState();
       setPositions(await tidyLayout(nodes, edges));
@@ -119,32 +130,44 @@ export function Assistant({ onClose }: { onClose: () => void }) {
               {e.proposals?.map((p, j) => (
                 <div key={j} className="proposal">
                   <div>
-                    <span className="kind">{p.kind}</span> <strong>{p.title}</strong>{" "}
-                    <span className="muted">under “{titles.get(p.parentId) ?? "deleted node"}”</span>
+                    <span className="kind">{p.kind}</span>{" "}
+                    <strong>{p.title}</strong>{" "}
+                    <span className="muted">
+                      under “{titles.get(p.parentId) ?? "deleted node"}”
+                    </span>
                   </div>
                   <p>{p.body}</p>
                   {p.state === "open" ? (
                     <div className="row">
-                      <button className="primary" onClick={() => decide(i, j, true)}>
+                      <button
+                        className="primary"
+                        onClick={() => decide(i, j, true)}
+                      >
                         Add
                       </button>
                       <button onClick={() => decide(i, j, false)}>Skip</button>
                     </div>
                   ) : (
-                    <span className="muted">{p.state === "added" ? "Added" : "Skipped"}</span>
+                    <span className="muted">
+                      {p.state === "added" ? "Added" : "Skipped"}
+                    </span>
                   )}
                 </div>
               ))}
             </div>
           ))}
           {busy && <p className="muted">Thinking…</p>}
-          {(error ?? providerError) && <p className="error">{error ?? providerError}</p>}
+          {(error ?? providerError) && (
+            <p className="error">{error ?? providerError}</p>
+          )}
         </div>
         <div className="assistant-input">
           <textarea
             ref={input}
             rows={2}
-            placeholder={choice ? "Message (Enter to send)" : "Set up a provider first"}
+            placeholder={
+              choice ? "Message (Enter to send)" : "Set up a provider first"
+            }
             value={text}
             disabled={!choice}
             onChange={(e) => setText(e.target.value)}
@@ -156,7 +179,11 @@ export function Assistant({ onClose }: { onClose: () => void }) {
             }}
           />
           <div className="row">
-            <button className="primary" disabled={busy || !choice} onClick={() => send(text)}>
+            <button
+              className="primary"
+              disabled={busy || !choice}
+              onClick={() => send(text)}
+            >
               Send
             </button>
             <button disabled={busy || !choice} onClick={() => send(NEXT_STEPS)}>

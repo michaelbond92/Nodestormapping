@@ -98,7 +98,8 @@ export class LiveSync {
   constructor(private opts: LiveSyncOptions) {
     this.doc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin === "remote") return;
-      if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(update as Uint8Array<ArrayBuffer>);
+      if (this.ws?.readyState === WebSocket.OPEN)
+        this.ws.send(update as Uint8Array<ArrayBuffer>);
     });
     this.connect();
   }
@@ -149,7 +150,11 @@ export class LiveSync {
       this.pull();
     }
     this.unsubscribe = useMap.subscribe((s, prev) => {
-      if (s.nodes === prev.nodes && s.edges === prev.edges && s.sources === prev.sources)
+      if (
+        s.nodes === prev.nodes &&
+        s.edges === prev.edges &&
+        s.sources === prev.sources
+      )
         return;
       // Batch bursts such as dragging into one update every 50 ms.
       this.pending ??= setTimeout(() => {

@@ -94,7 +94,11 @@ function Canvas() {
     live.current = null;
     const params = new URLSearchParams(location.search);
     params.delete("room");
-    history.replaceState(null, "", params.size ? `?${params}` : location.pathname);
+    history.replaceState(
+      null,
+      "",
+      params.size ? `?${params}` : location.pathname,
+    );
   };
   const { fitView } = useReactFlow();
   const [loaded, setLoaded] = useState(false);
@@ -163,7 +167,9 @@ function Canvas() {
   const shownNodes = useMemo(
     () =>
       onPath.size > 1
-        ? nodes.map((n) => (onPath.has(n.id) ? { ...n, className: "on-path" } : n))
+        ? nodes.map((n) =>
+            onPath.has(n.id) ? { ...n, className: "on-path" } : n,
+          )
         : nodes,
     [nodes, onPath],
   );
@@ -171,7 +177,11 @@ function Canvas() {
     () =>
       edges.map((e) => {
         const lit = onPath.has(e.source) && onPath.has(e.target);
-        return { ...e, type: edgeStyle, ...(lit ? { className: "on-path", animated: true } : {}) };
+        return {
+          ...e,
+          type: edgeStyle,
+          ...(lit ? { className: "on-path", animated: true } : {}),
+        };
       }),
     [edges, edgeStyle, onPath],
   );
@@ -179,7 +189,11 @@ function Canvas() {
   const exportAs = async (format: string) => {
     const saved = toSaved(nodes, edges, sources);
     if (format === "json")
-      return downloadFile("map.json", JSON.stringify(saved, null, 2), "application/json");
+      return downloadFile(
+        "map.json",
+        JSON.stringify(saved, null, 2),
+        "application/json",
+      );
     if (format === "md")
       return downloadFile("map.md", toMarkdown(saved), "text/markdown");
     setExporting(true);
@@ -187,7 +201,8 @@ function Canvas() {
       const rich = await import("./richExport.ts");
       if (format === "png") downloadFile("map.png", await rich.pngBlob(nodes));
       if (format === "pdf") downloadFile("map.pdf", await rich.pdfBlob(nodes));
-      if (format === "docx") downloadFile("map.docx", await rich.docxBlob(saved));
+      if (format === "docx")
+        downloadFile("map.docx", await rich.docxBlob(saved));
     } catch (err) {
       window.alert(err instanceof Error ? err.message : "Export failed.");
     } finally {
@@ -243,10 +258,18 @@ function Canvas() {
             <button onClick={tidy} disabled={nodes.length === 0}>
               Tidy
             </button>
-            <button onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)">
+            <button
+              onClick={undo}
+              disabled={!past.length}
+              title="Undo (Ctrl+Z)"
+            >
               Undo
             </button>
-            <button onClick={redo} disabled={!future.length} title="Redo (Ctrl+Shift+Z)">
+            <button
+              onClick={redo}
+              disabled={!future.length}
+              title="Redo (Ctrl+Shift+Z)"
+            >
               Redo
             </button>
             <select
@@ -281,7 +304,10 @@ function Canvas() {
               Ask (Ctrl+K)
             </button>
             {sync.state === "off" ? (
-              <button onClick={shareLive} title="Edit this map live with others, or on your other devices">
+              <button
+                onClick={shareLive}
+                title="Edit this map live with others, or on your other devices"
+              >
                 Share live
               </button>
             ) : (
@@ -291,7 +317,9 @@ function Canvas() {
                   : sync.state === "connecting"
                     ? "Connecting…"
                     : `Offline: ${sync.reason} Retrying.`}
-                <button onClick={copyLink}>{copied ? "Copied" : "Copy link"}</button>
+                <button onClick={copyLink}>
+                  {copied ? "Copied" : "Copy link"}
+                </button>
                 <button onClick={leaveLive}>Leave</button>
               </span>
             )}

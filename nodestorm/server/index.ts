@@ -308,7 +308,11 @@ const server = createServer(async (req, res) => {
     if (req.method === "POST" && req.url === "/api/clarify") {
       const body = ClarifySchema.safeParse(await readJson(req));
       if (!body.success) return send(res, 400, { error: "Invalid request" });
-      return send(res, 200, await clarify(await ready(body.data.provider), body.data));
+      return send(
+        res,
+        200,
+        await clarify(await ready(body.data.provider), body.data),
+      );
     }
     if (req.method === "POST" && req.url === "/api/assistant") {
       const body = AssistantSchema.safeParse(await readJson(req));
