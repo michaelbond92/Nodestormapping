@@ -42,6 +42,24 @@ It runs `claude -p` (headless Claude Code) for each expansion, so it uses your l
 - Autosave to the browser (IndexedDB, 2-second debounce). Export and import JSON, export Markdown.
 - A sidebar panel, "What the AI will see", that shows which ancestors go in full, as summaries or not at all, and the token estimate.
 
+## What's in Phase 2: sources with cited answers
+
+- **Add sources** in the sidebar: a PDF, a Markdown or text file, or a web link. PDFs are read in your browser; links are fetched by the local server. Scanned PDFs with no text layer are not supported yet.
+- **Attach** a source to a node with its checkbox. It then applies to that node and everything below it, like a pinned fact.
+- **Citations**: every AI node can cite passages with a short quote. The server checks each quote against the passage text and drops any that don't match, so a citation you see is a real quote. Nodes show "N cited"; select one to open each passage with the quote highlighted.
+- **Answer only from sources**: a toggle under Expand. Off by default, since brainstorming needs the model's own ideas.
+- Sources are saved with the map (autosave and Export JSON). Export Markdown includes the quotes.
+
+How sources reach the model (`src/shared/sources.ts`):
+
+| Situation                                         | What's sent                                                                                                                               |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| All passages on the branch fit about 8,000 tokens | Every passage in full, in the cacheable stable prefix                                                                                     |
+| They don't fit                                    | The best passages by keyword search (BM25), from three queries: your steer plus the node, the parent, the root. The rest are listed by id |
+| The model needs a passage it wasn't sent          | It reads it by id with the same `read_node` tool                                                                                          |
+
+Keyword search runs with every provider, including Claude Code, because it needs no embedding API.
+
 ## How context works
 
 Sending every ancestor's full text grows with depth and buries the important details. Each expansion instead gets tiered context (`src/shared/context.ts`):
@@ -84,14 +102,14 @@ Tiered context stays flat as depth grows; full chain grows linearly. The 29% of 
 ## Tests
 
 ```bash
-npm test          # context builder, and every provider's read_node loop against fake clients (no API calls)
+npm test          # context builder, sources and citations, and every provider's read_node loop against fake clients (no API calls)
 npm run typecheck
 ```
 
 ## Layout
 
 ```
-src/shared/   types, tiered context builder, summary fallback (used by web, server and eval)
+src/shared/   types, tiered context builder, sources (splitting, search, citation checks), summary fallback
 src/web/      React app: canvas, node view, sidebar, store, layout, autosave, export
 server/       local API server, the expand call, and providers/ (claudeCode, openai, gemini, anthropic)
 eval/         synthetic deep trees and the comparison runner

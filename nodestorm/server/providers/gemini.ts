@@ -1,9 +1,9 @@
 import { GoogleGenAI, type Content } from "@google/genai";
-import { readNode } from "../../src/shared/context.ts";
 import {
   emptyUsage,
   parseJson,
   ProviderError,
+  readItem,
   READ_NODE_DESCRIPTION,
   type GenerateRequest,
   type Provider,
@@ -85,8 +85,7 @@ export function geminiProvider(
             role: "user",
             parts: calls.map((call) => {
               const id = call.args?.id;
-              const text =
-                typeof id === "string" ? readNode(req.graph, id) : null;
+              const text = typeof id === "string" ? readItem(req, id) : null;
               if (text && typeof id === "string") nodesRead.push(id);
               return {
                 functionResponse: {

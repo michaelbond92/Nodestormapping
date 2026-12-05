@@ -3,6 +3,11 @@ import {
   buildTieredContext,
   type ContextOptions,
 } from "../src/shared/context.ts";
+import {
+  buildSourceContext,
+  validateCitations,
+  type SourceOptions,
+} from "../src/shared/sources.ts";
 import type { ExpandRequest, ExpandResponse } from "../src/shared/types.ts";
 import { ProviderError, type Provider } from "./providers/types.ts";
 
@@ -21,7 +26,12 @@ How the branch context is laid out:
 
 If a summary is not enough to answer well, read that step in full with the read_node tool. Only do this when a specific detail matters.
 
-Write each child so it stands on its own: a short title, a body of a few sentences in markdown, and a one-sentence summary that keeps the most important specific detail (numbers, names, choices). Use kind "question" for open questions, "decision" for a choice, "constraint" for a hard limit, "goal" for an outcome, otherwise "idea".`;
+Write each child so it stands on its own: a short title, a body of a few sentences in markdown, and a one-sentence summary that keeps the most important specific detail (numbers, names, choices). Use kind "question" for open questions, "decision" for a choice, "constraint" for a hard limit, "goal" for an outcome, otherwise "idea".
+
+The person may attach sources: documents split into passages, each shown as <passage id="..."> with an id like src_ab12-p3. When a child relies on a passage, add a citation with that passage id and a short quote (under 25 words) copied exactly from it. Cite only ids you have seen; you can read other passages by id with read_node. A child that does not rely on a source gets an empty citations list. With no sources, every citations list is empty.`;
+
+const SOURCE_ONLY_INSTRUCTION =
+  'Use only the sources for facts. Every child must cite at least one passage. If the sources do not cover something the task needs, add one child of kind "question" that says what is missing, with an empty citations list.';
 
 const MODE_INSTRUCTIONS: Record<ExpandRequest["mode"], string> = {
   breakdown:
@@ -47,6 +57,10 @@ const ChildrenSchema = z.object({
         body: z.string(),
         summary: z.string(),
         kind: z.enum(KINDS),
+        // Default for models that leave the field out despite the schema.
+        citations: z
+          .array(z.object({ passageId: z.string(), quote: z.string() }))
+          .default([]),
       }),
     )
     .min(1),
@@ -65,8 +79,20 @@ export const CHILDREN_JSON_SCHEMA = {
           body: { type: "string" },
           summary: { type: "string" },
           kind: { type: "string", enum: [...KINDS] },
+          citations: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                passageId: { type: "string" },
+                quote: { type: "string" },
+              },
+              required: ["passageId", "quote"],
+              additionalProperties: false,
+            },
+          },
         },
-        required: ["title", "body", "summary", "kind"],
+        required: ["title", "body", "summary", "kind", "citations"],
         additionalProperties: false,
       },
     },
@@ -78,11 +104,20 @@ export const CHILDREN_JSON_SCHEMA = {
 export async function expandNode(
   provider: Provider,
   req: ExpandRequest,
-  contextOptions: Partial<ContextOptions> = {},
+  contextOptions: Partial<ContextOptions & SourceOptions> = {},
 ): Promise<ExpandResponse> {
   const ctx = buildTieredContext(req.graph, req.targetId, contextOptions);
+  const sources = req.sources ?? [];
+  const src = buildSourceContext(
+    req.graph,
+    req.targetId,
+    sources,
+    req.instruction,
+    contextOptions,
+  );
   const task = [
     MODE_INSTRUCTIONS[req.mode],
+    req.sourceOnly && src.mode !== "none" ? SOURCE_ONLY_INSTRUCTION : "",
     req.instruction ? `The person adds: ${req.instruction}` : "",
   ]
     .filter(Boolean)
@@ -91,11 +126,15 @@ export async function expandNode(
   const result = await provider.generate({
     model: req.model,
     system: SYSTEM_PROMPT,
-    stablePrefix: ctx.stablePrefix,
-    prompt: `${ctx.focus}\n\n## Task\n${task}`,
+    // Whole sources sit in the cacheable prefix; retrieved passages depend on the target, so they go in the prompt.
+    stablePrefix: [ctx.stablePrefix, src.stable].filter(Boolean).join("\n\n"),
+    prompt: [src.focus, ctx.focus, `## Task\n${task}`]
+      .filter(Boolean)
+      .join("\n\n"),
     schema: CHILDREN_JSON_SCHEMA,
     schemaName: "children",
     graph: req.graph,
+    sources,
     maxToolRounds: MAX_TOOL_ROUNDS,
   });
 
@@ -104,9 +143,19 @@ export async function expandNode(
     throw new ProviderError(
       "The model's answer did not have the expected shape.",
     );
+  let citationsDropped = 0;
+  const children = parsed.data.children.map((c) => {
+    const { kept, dropped } = validateCitations(c.citations, sources);
+    citationsDropped += dropped;
+    return { ...c, citations: kept };
+  });
+  const nodeIds = new Set(req.graph.nodes.map((n) => n.id));
   return {
-    children: parsed.data.children,
-    nodesRead: result.nodesRead,
+    children,
+    nodesRead: result.nodesRead.filter((id) => nodeIds.has(id)),
+    passagesRead: result.nodesRead.filter((id) => !nodeIds.has(id)),
+    citationsDropped,
+    sourceMode: src.mode,
     usage: result.usage,
   };
 }

@@ -19,6 +19,11 @@ export function toMarkdown(map: SavedMap): string {
     hasParent.add(e.target);
   }
   const byId = new Map(map.nodes.map((n) => [n.id, n]));
+  const passages = new Map(
+    (map.sources ?? []).flatMap((s) =>
+      s.passages.map((p) => [p.id, `${s.title}, passage ${p.index}`] as const),
+    ),
+  );
   const lines: string[] = [];
   const seen = new Set<string>();
   const walk = (id: string, depth: number) => {
@@ -29,6 +34,10 @@ export function toMarkdown(map: SavedMap): string {
     lines.push(`${pad}- **${n.title}**${n.pinned ? " (pinned)" : ""}`);
     for (const line of n.body.trim().split("\n").filter(Boolean))
       lines.push(`${pad}  ${line}`);
+    for (const c of n.citations ?? [])
+      lines.push(
+        `${pad}  > “${c.quote}” (${passages.get(c.passageId) ?? "removed source"})`,
+      );
     for (const c of children.get(id) ?? []) walk(c, depth + 1);
   };
   for (const n of map.nodes) if (!hasParent.has(n.id)) walk(n.id, 0);

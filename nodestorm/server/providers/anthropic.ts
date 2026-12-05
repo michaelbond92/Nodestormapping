@@ -1,9 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { readNode } from "../../src/shared/context.ts";
 import {
   emptyUsage,
   parseJson,
   ProviderError,
+  readItem,
   READ_NODE_DESCRIPTION,
   type GenerateRequest,
   type Provider,
@@ -99,8 +99,7 @@ export function anthropicProvider(
           for (const block of res.content) {
             if (block.type !== "tool_use") continue;
             const id = (block.input as { id?: unknown }).id;
-            const text =
-              typeof id === "string" ? readNode(req.graph, id) : null;
+            const text = typeof id === "string" ? readItem(req, id) : null;
             if (text && typeof id === "string") nodesRead.push(id);
             results.push(
               text

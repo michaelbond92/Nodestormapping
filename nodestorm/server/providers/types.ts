@@ -1,4 +1,6 @@
-import type { MapGraph, ProviderId } from "../../src/shared/types.ts";
+import { readNode } from "../../src/shared/context.ts";
+import { readPassage } from "../../src/shared/sources.ts";
+import type { MapGraph, ProviderId, Source } from "../../src/shared/types.ts";
 
 export type { ProviderId };
 
@@ -15,6 +17,8 @@ export interface GenerateRequest {
   schemaName: string;
   /** Graph that read_node serves from. */
   graph: MapGraph;
+  /** Sources in scope. read_node also serves their passages by id. */
+  sources?: Source[];
   /** Cap on read_node round trips. */
   maxToolRounds: number;
 }
@@ -67,7 +71,15 @@ export const emptyUsage = (): Usage => ({
 });
 
 export const READ_NODE_DESCRIPTION =
-  "Fetch the full text of an earlier step on this branch when its summary leaves out a detail you need. Pass the id shown in brackets.";
+  "Fetch the full text of an earlier step on this branch when its summary leaves out a detail you need, or of a source passage. Pass the id shown in brackets, or a passage id.";
+
+/** What read_node returns for an id: a node, else a source passage, else null. */
+export function readItem(
+  req: Pick<GenerateRequest, "graph" | "sources">,
+  id: string,
+): string | null {
+  return readNode(req.graph, id) ?? readPassage(req.sources ?? [], id);
+}
 
 export function parseJson(text: string): unknown {
   try {

@@ -32,6 +32,36 @@ export interface MapNode {
   /** Pinned nodes are passed verbatim whenever they are an ancestor of the target. */
   pinned: boolean;
   createdAt: number;
+  /** Sources attached here. They apply to this node and everything below it. */
+  sourceIds?: string[];
+  /** Passages this node's text relies on, checked against the source when it was created. */
+  citations?: Citation[];
+}
+
+/** A document the person added: a PDF, a text or Markdown file, or a web page. */
+export interface Source {
+  id: string;
+  title: string;
+  /** File name or URL it came from. */
+  origin: string;
+  kind: "pdf" | "text" | "markdown" | "url";
+  addedAt: number;
+  /** The text split into short passages, in reading order. */
+  passages: Passage[];
+}
+
+export interface Passage {
+  /** Stable id, `<source id>-p<number>`. Citations and read_node use it. */
+  id: string;
+  /** 1-based position in the source. */
+  index: number;
+  text: string;
+}
+
+export interface Citation {
+  passageId: string;
+  /** Short exact quote from the passage that supports the claim. */
+  quote: string;
 }
 
 export interface MapEdge {
@@ -57,6 +87,10 @@ export interface ExpandRequest {
   mode: ExpandMode;
   /** Optional extra steer from the user, e.g. "focus on costs". */
   instruction?: string;
+  /** Sources attached on this branch. The client sends only these, not the whole library. */
+  sources?: Source[];
+  /** Answer only from the sources, citing every child. */
+  sourceOnly?: boolean;
 }
 
 export interface GeneratedChild {
@@ -64,12 +98,20 @@ export interface GeneratedChild {
   body: string;
   summary: string;
   kind: NodeKind;
+  /** Only citations that passed the check against the source text. */
+  citations: Citation[];
 }
 
 export interface ExpandResponse {
   children: GeneratedChild[];
   /** Ancestor ids the model chose to read in full with the read_node tool. */
   nodesRead: string[];
+  /** Source passages the model fetched with read_node. */
+  passagesRead: string[];
+  /** Citations removed because the passage id was unknown or the quote was not in it. */
+  citationsDropped: number;
+  /** How sources reached the model: all of them, or the best keyword matches. */
+  sourceMode: SourceMode;
   usage: {
     inputTokens: number;
     outputTokens: number;
@@ -79,3 +121,5 @@ export interface ExpandResponse {
     costUsd?: number;
   };
 }
+
+export type SourceMode = "none" | "whole" | "retrieved";

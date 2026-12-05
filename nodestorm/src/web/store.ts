@@ -6,6 +6,7 @@ import type {
   MapGraph,
   MapNode,
   NodeKind,
+  Source,
 } from "../shared/types.ts";
 
 /** React Flow node carrying one map node. Position, size and selection live on the RF node. */
@@ -15,6 +16,8 @@ export type FlowEdge = Edge;
 interface MapState {
   nodes: FlowNode[];
   edges: FlowEdge[];
+  /** Source library for this map. Nodes attach sources by id. */
+  sources: Source[];
   busyIds: string[];
   onNodesChange: (changes: NodeChangeset<FlowNode>) => void;
   onEdgesChange: (changes: EdgeChangeset<FlowEdge>) => void;
@@ -24,6 +27,9 @@ interface MapState {
     id: string,
     patch: Partial<Pick<MapNode, "title" | "body" | "kind" | "pinned">>,
   ) => void;
+  addSource: (source: Source, attachTo?: string) => void;
+  removeSource: (sourceId: string) => void;
+  setAttached: (nodeId: string, sourceId: string, attached: boolean) => void;
   addChildren: (parentId: string, children: GeneratedChild[]) => string[];
   setPositions: (positions: Record<string, { x: number; y: number }>) => void;
   setBusy: (id: string, busy: boolean) => void;
@@ -35,6 +41,8 @@ export interface SavedMap {
   version: 1;
   nodes: Array<MapNode & { x: number; y: number }>;
   edges: Array<{ id: string; source: string; target: string }>;
+  /** Added in Phase 2; older saved maps have none. */
+  sources?: Source[];
 }
 
 let counter = 0;
@@ -48,9 +56,14 @@ export function toGraph(nodes: FlowNode[], edges: FlowEdge[]): MapGraph {
   };
 }
 
-export function toSaved(nodes: FlowNode[], edges: FlowEdge[]): SavedMap {
+export function toSaved(
+  nodes: FlowNode[],
+  edges: FlowEdge[],
+  sources: Source[] = [],
+): SavedMap {
   return {
     version: 1,
+    sources,
     nodes: nodes.map((n) => ({
       ...n.data.item,
       x: n.position.x,
@@ -93,6 +106,7 @@ const flowEdge = (source: string, target: string): FlowEdge => ({
 export const useMap = create<MapState>((set, get) => ({
   nodes: [],
   edges: [],
+  sources: [],
   busyIds: [],
 
   onNodesChange: (changes) => {
@@ -143,13 +157,55 @@ export const useMap = create<MapState>((set, get) => ({
       }),
     })),
 
+  addSource: (source, attachTo) => {
+    set((s) => ({ sources: [...s.sources, source] }));
+    if (attachTo) get().setAttached(attachTo, source.id, true);
+  },
+
+  removeSource: (sourceId) =>
+    set((s) => ({
+      sources: s.sources.filter((x) => x.id !== sourceId),
+      nodes: s.nodes.map((n) =>
+        n.data.item.sourceIds?.includes(sourceId)
+          ? {
+              ...n,
+              data: {
+                item: {
+                  ...n.data.item,
+                  sourceIds: n.data.item.sourceIds.filter(
+                    (id) => id !== sourceId,
+                  ),
+                },
+              },
+            }
+          : n,
+      ),
+    })),
+
+  setAttached: (nodeId, sourceId, attached) =>
+    set((s) => ({
+      nodes: s.nodes.map((n) => {
+        if (n.id !== nodeId) return n;
+        const current = n.data.item.sourceIds ?? [];
+        const sourceIds = attached
+          ? current.includes(sourceId)
+            ? current
+            : [...current, sourceId]
+          : current.filter((id) => id !== sourceId);
+        return { ...n, data: { item: { ...n.data.item, sourceIds } } };
+      }),
+    })),
+
   addChildren: (parentId, children) => {
     const parent = get().nodes.find((n) => n.id === parentId);
     const baseX = parent?.position.x ?? 0;
     const baseY = (parent?.position.y ?? 0) + 220;
     const created = children.map((c, i) =>
       flowNode(
-        makeItem(c.title, c.body, c.kind, c.summary),
+        {
+          ...makeItem(c.title, c.body, c.kind, c.summary),
+          ...(c.citations.length ? { citations: c.citations } : {}),
+        },
         baseX + (i - (children.length - 1) / 2) * 300,
         baseY,
       ),
@@ -177,7 +233,8 @@ export const useMap = create<MapState>((set, get) => ({
     set({
       nodes: saved.nodes.map(({ x, y, ...item }) => flowNode(item, x, y)),
       edges: saved.edges.map((e) => ({ ...e })),
+      sources: saved.sources ?? [],
     }),
 
-  clear: () => set({ nodes: [], edges: [] }),
+  clear: () => set({ nodes: [], edges: [], sources: [] }),
 }));

@@ -2,10 +2,10 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readNode } from "../../src/shared/context.ts";
 import {
   emptyUsage,
   ProviderError,
+  readItem,
   type GenerateRequest,
   type Provider,
 } from "./types.ts";
@@ -72,7 +72,7 @@ function subscriptionEnv(): NodeJS.ProcessEnv {
 
 const READ_INSTRUCTIONS = `
 
-To read an earlier step in full, use the Read tool on nodes/<id>.md in the current folder, where <id> is the id shown in brackets. Only do this when a summary leaves out a detail you need. Do not use any other tool, and do not read files outside nodes/.`;
+To read an earlier step in full, use the Read tool on nodes/<id>.md in the current folder, where <id> is the id shown in brackets or a source passage id. Only do this when a summary leaves out a detail you need. Do not use any other tool, and do not read files outside nodes/.`;
 
 export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
   let available: Promise<string | null> | null = null;
@@ -104,12 +104,13 @@ export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
       const dir = await mkdtemp(join(tmpdir(), "nodestorm-"));
       try {
         await mkdir(join(dir, "nodes"));
+        const ids = [
+          ...req.graph.nodes.map((n) => n.id),
+          ...(req.sources ?? []).flatMap((s) => s.passages.map((p) => p.id)),
+        ];
         await Promise.all(
-          req.graph.nodes.map((n) =>
-            writeFile(
-              join(dir, "nodes", `${n.id}.md`),
-              readNode(req.graph, n.id) ?? "",
-            ),
+          ids.map((id) =>
+            writeFile(join(dir, "nodes", `${id}.md`), readItem(req, id) ?? ""),
           ),
         );
         const systemFile = join(dir, "system.md");

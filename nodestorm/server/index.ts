@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import { loadLocalEnv } from "./env.ts";
 import { expandNode } from "./expand.ts";
+import { fetchPage } from "./fetchUrl.ts";
 import { defaultProviders, describeProviders } from "./providers/index.ts";
 import { ProviderError } from "./providers/types.ts";
 
@@ -18,7 +19,8 @@ import { ProviderError } from "./providers/types.ts";
 loadLocalEnv();
 
 const PORT = Number(process.env.PORT ?? 8787);
-const MAX_BODY_BYTES = 5 * 1024 * 1024;
+// Sources travel with each expand request, so allow room for a few long documents.
+const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const providers = defaultProviders();
 
 const NodeSchema = z.object({
@@ -29,6 +31,21 @@ const NodeSchema = z.object({
   kind: z.enum(["idea", "question", "goal", "constraint", "decision", "note"]),
   pinned: z.boolean(),
   createdAt: z.number(),
+  sourceIds: z.array(z.string()).optional(),
+  citations: z
+    .array(z.object({ passageId: z.string(), quote: z.string() }))
+    .optional(),
+});
+
+const SourceSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  origin: z.string(),
+  kind: z.enum(["pdf", "text", "markdown", "url"]),
+  addedAt: z.number(),
+  passages: z.array(
+    z.object({ id: z.string(), index: z.number(), text: z.string() }),
+  ),
 });
 
 const ExpandRequestSchema = z.object({
@@ -43,7 +60,11 @@ const ExpandRequestSchema = z.object({
   model: z.string().min(1),
   mode: z.enum(["breakdown", "generative"]),
   instruction: z.string().max(2000).optional(),
+  sources: z.array(SourceSchema).optional(),
+  sourceOnly: z.boolean().optional(),
 });
+
+const FetchUrlSchema = z.object({ url: z.string().min(1).max(4000) });
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -99,6 +120,11 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     if (req.method === "GET" && req.url === "/api/providers")
       return send(res, 200, await describeProviders(providers));
+    if (req.method === "POST" && req.url === "/api/fetch-url") {
+      const body = FetchUrlSchema.safeParse(await readJson(req));
+      if (!body.success) return send(res, 400, { error: "Send a url." });
+      return send(res, 200, await fetchPage(body.data.url));
+    }
     if (req.method !== "POST" || req.url !== "/api/expand")
       return send(res, 404, { error: "Not found" });
 

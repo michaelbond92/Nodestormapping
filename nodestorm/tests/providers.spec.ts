@@ -38,6 +38,7 @@ const child = {
   body: "Uses b-42",
   summary: "Uses b-42.",
   kind: "idea",
+  citations: [],
 };
 
 const request = (): GenerateRequest => ({

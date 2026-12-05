@@ -22,6 +22,7 @@ function Canvas() {
   const {
     nodes,
     edges,
+    sources,
     onNodesChange,
     onEdgesChange,
     connect,
@@ -44,9 +45,12 @@ function Canvas() {
   // Autosave, debounced by 2 seconds.
   useEffect(() => {
     if (!loaded) return;
-    const t = setTimeout(() => void saveLocal(toSaved(nodes, edges)), 2000);
+    const t = setTimeout(
+      () => void saveLocal(toSaved(nodes, edges, sources)),
+      2000,
+    );
     return () => clearTimeout(t);
-  }, [nodes, edges, loaded]);
+  }, [nodes, edges, sources, loaded]);
 
   const newTopic = () => {
     const title = window.prompt("What do you want to think through?");
@@ -97,7 +101,7 @@ function Canvas() {
               onClick={() =>
                 downloadFile(
                   "map.json",
-                  JSON.stringify(toSaved(nodes, edges), null, 2),
+                  JSON.stringify(toSaved(nodes, edges, sources), null, 2),
                   "application/json",
                 )
               }
@@ -108,7 +112,7 @@ function Canvas() {
               onClick={() =>
                 downloadFile(
                   "map.md",
-                  toMarkdown(toSaved(nodes, edges)),
+                  toMarkdown(toSaved(nodes, edges, sources)),
                   "text/markdown",
                 )
               }

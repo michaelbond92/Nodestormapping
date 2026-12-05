@@ -1,10 +1,10 @@
 import OpenAI from "openai";
 import type { ResponseInputItem } from "openai/resources/responses/responses";
-import { readNode } from "../../src/shared/context.ts";
 import {
   emptyUsage,
   parseJson,
   ProviderError,
+  readItem,
   READ_NODE_DESCRIPTION,
   type GenerateRequest,
   type Provider,
@@ -103,8 +103,7 @@ export function openaiProvider(
             } catch {
               id = undefined;
             }
-            const text =
-              typeof id === "string" ? readNode(req.graph, id) : null;
+            const text = typeof id === "string" ? readItem(req, id) : null;
             if (text && typeof id === "string") nodesRead.push(id);
             input.push({
               type: "function_call_output",
