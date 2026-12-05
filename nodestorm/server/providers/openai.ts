@@ -5,6 +5,9 @@ import {
   parseJson,
   ProviderError,
   TRANSCRIBE_PROMPT,
+  uniquePages,
+  WEB_SEARCH_PROMPT,
+  type WebPage,
   type GenerateRequest,
   type Provider,
 } from "./types.ts";
@@ -140,6 +143,29 @@ export function openaiProvider(
       usage.inputTokens = res.usage?.input_tokens ?? 0;
       usage.outputTokens = res.usage?.output_tokens ?? 0;
       return { text: res.output_text.trim(), usage };
+    },
+    async webSearch(req) {
+      client ??= makeClient();
+      const res = await client.responses.create({
+        model: req.model,
+        input: WEB_SEARCH_PROMPT(req.question),
+        tools: [{ type: "web_search" }],
+        reasoning: { effort: "low" },
+        store: false,
+      });
+      const usage = emptyUsage();
+      usage.inputTokens = res.usage?.input_tokens ?? 0;
+      usage.outputTokens = res.usage?.output_tokens ?? 0;
+      const pages: WebPage[] = [];
+      for (const item of res.output) {
+        if (item.type !== "message") continue;
+        for (const part of item.content)
+          if (part.type === "output_text")
+            for (const a of part.annotations)
+              if (a.type === "url_citation")
+                pages.push({ url: a.url, title: a.title || a.url });
+      }
+      return { text: res.output_text.trim(), pages: uniquePages(pages), usage };
     },
   };
 }

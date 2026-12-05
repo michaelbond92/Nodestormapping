@@ -56,6 +56,39 @@ export interface Provider {
   generate(req: GenerateRequest): Promise<GenerateResult>;
   /** Read the text in one page image (OCR for scanned PDFs). */
   transcribe(req: TranscribeRequest): Promise<TranscribeResult>;
+  /** Answer one question with the provider's own web search, returning the pages it used. */
+  webSearch(req: WebSearchRequest): Promise<WebSearchResult>;
+}
+
+export interface WebSearchRequest {
+  model: string;
+  question: string;
+}
+
+export interface WebPage {
+  url: string;
+  title: string;
+}
+
+export interface WebSearchResult {
+  /** Findings in plain prose. */
+  text: string;
+  /** Pages the provider says it used. */
+  pages: WebPage[];
+  usage: Usage;
+}
+
+export const WEB_SEARCH_PROMPT = (question: string) =>
+  `Search the web to answer this research question: ${question}\n\nWrite what you found as plain prose in under 400 words. Prefer primary and peer-reviewed sources, official data and reputable outlets. Say where sources disagree, and give dates for anything that changes over time. Name the source for each claim.`;
+
+/** Keep only http(s) pages, once each. */
+export function uniquePages(pages: WebPage[]): WebPage[] {
+  const seen = new Set<string>();
+  return pages.filter((p) => {
+    if (!/^https?:\/\//i.test(p.url) || seen.has(p.url)) return false;
+    seen.add(p.url);
+    return true;
+  });
 }
 
 export interface TranscribeRequest {

@@ -6,6 +6,9 @@ import {
   emptyUsage,
   ProviderError,
   TRANSCRIBE_PROMPT,
+  uniquePages,
+  WEB_SEARCH_PROMPT,
+  type WebPage,
   readItem,
   type GenerateRequest,
   type Provider,
@@ -40,6 +43,24 @@ const TRANSCRIPT_SCHEMA = {
   type: "object",
   properties: { text: { type: "string" } },
   required: ["text"],
+  additionalProperties: false,
+};
+
+const WEB_SCHEMA = {
+  type: "object",
+  properties: {
+    text: { type: "string" },
+    pages: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { url: { type: "string" }, title: { type: "string" } },
+        required: ["url", "title"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["text", "pages"],
   additionalProperties: false,
 };
 
@@ -111,6 +132,54 @@ export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
         () => "Claude Code is not installed or not on PATH (set CLAUDE_BIN).",
       );
       return available;
+    },
+    async webSearch(req) {
+      const dir = await mkdtemp(join(tmpdir(), "nodestorm-web-"));
+      try {
+        const result = await run(
+          [
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--json-schema",
+            JSON.stringify(WEB_SCHEMA),
+            "--model",
+            req.model,
+            "--tools",
+            "WebSearch,WebFetch",
+            "--allowedTools",
+            "WebSearch,WebFetch",
+            "--permission-mode",
+            "dontAsk",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+            "--max-turns",
+            "12",
+          ],
+          {
+            stdin: `${WEB_SEARCH_PROMPT(req.question)}\n\nPut your findings in "text" and every page you relied on in "pages".`,
+            cwd: dir,
+            env: subscriptionEnv(),
+            timeoutMs: TIMEOUT_MS,
+          },
+        );
+        const parsed = parseStream(result);
+        const out = parsed.output as { text?: unknown; pages?: unknown };
+        const pages = Array.isArray(out.pages)
+          ? (out.pages as WebPage[]).filter(
+              (p) => typeof p?.url === "string" && typeof p?.title === "string",
+            )
+          : [];
+        return {
+          text: typeof out.text === "string" ? out.text.trim() : "",
+          pages: uniquePages(pages),
+          usage: parsed.usage,
+        };
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     },
     async transcribe(req) {
       const dir = await mkdtemp(join(tmpdir(), "nodestorm-ocr-"));

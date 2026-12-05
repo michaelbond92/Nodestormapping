@@ -62,6 +62,9 @@ describe("expandNode", () => {
     models: [],
     defaultModel: "m",
     unavailableReason: async () => null,
+    webSearch: async () => {
+      throw new Error("unused");
+    },
     transcribe: async () => {
       throw new Error("not used");
     },

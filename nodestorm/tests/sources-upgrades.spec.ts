@@ -158,6 +158,9 @@ describe("meaning search", () => {
       models: [],
       defaultModel: "m",
       unavailableReason: async () => null,
+      webSearch: async () => {
+        throw new Error("unused");
+      },
       transcribe: async () => ({
         text: "",
         usage: {

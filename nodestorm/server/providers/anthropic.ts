@@ -4,6 +4,9 @@ import {
   parseJson,
   ProviderError,
   TRANSCRIBE_PROMPT,
+  uniquePages,
+  WEB_SEARCH_PROMPT,
+  type WebPage,
   type GenerateRequest,
   type Provider,
 } from "./types.ts";
@@ -147,6 +150,35 @@ export function anthropicProvider(
         .join("")
         .trim();
       return { text, usage };
+    },
+    async webSearch(req) {
+      client ??= makeClient();
+      const res = await client.messages.create({
+        model: req.model,
+        max_tokens: 8000,
+        tools: [
+          {
+            type: "web_search_20260209",
+            name: "web_search",
+            max_uses: 5,
+            allowed_callers: ["direct"],
+          },
+        ],
+        messages: [{ role: "user", content: WEB_SEARCH_PROMPT(req.question) }],
+      });
+      const usage = emptyUsage();
+      usage.inputTokens = res.usage.input_tokens;
+      usage.outputTokens = res.usage.output_tokens;
+      const pages: WebPage[] = [];
+      let text = "";
+      for (const block of res.content) {
+        if (block.type !== "text") continue;
+        text += block.text;
+        for (const c of block.citations ?? [])
+          if (c.type === "web_search_result_location")
+            pages.push({ url: c.url, title: c.title ?? c.url });
+      }
+      return { text: text.trim(), pages: uniquePages(pages), usage };
     },
   };
 }

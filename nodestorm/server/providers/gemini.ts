@@ -4,6 +4,9 @@ import {
   parseJson,
   ProviderError,
   TRANSCRIBE_PROMPT,
+  uniquePages,
+  WEB_SEARCH_PROMPT,
+  type WebPage,
   withRetry,
   type GenerateRequest,
   type Provider,
@@ -137,6 +140,28 @@ export function geminiProvider(
       usage.outputTokens =
         (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0);
       return { text: (res.text ?? "").trim(), usage };
+    },
+    async webSearch(req) {
+      client ??= makeClient();
+      const res = await withRetry(() =>
+        client!.models.generateContent({
+          model: req.model,
+          contents: WEB_SEARCH_PROMPT(req.question),
+          config: { tools: [{ googleSearch: {} }] },
+        }),
+      );
+      const meta = res.usageMetadata;
+      const usage = emptyUsage();
+      usage.inputTokens = meta?.promptTokenCount ?? 0;
+      usage.outputTokens =
+        (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0);
+      // Grounding links are Google redirect URLs; the title holds the site name.
+      const chunks =
+        res.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+      const pages: WebPage[] = chunks.flatMap((c) =>
+        c.web?.uri ? [{ url: c.web.uri, title: c.web.title ?? c.web.uri }] : [],
+      );
+      return { text: (res.text ?? "").trim(), pages: uniquePages(pages), usage };
     },
   };
 }

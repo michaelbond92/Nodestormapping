@@ -9,6 +9,7 @@ import { defaultVoices, writeScript } from "./audio.ts";
 import { defaultEmbedder } from "./embeddings.ts";
 import { expandNode } from "./expand.ts";
 import { fetchPage } from "./fetchUrl.ts";
+import { assistant, clarify, research, storm } from "./features.ts";
 import { defaultProviders, describeProviders } from "./providers/index.ts";
 import { ProviderError } from "./providers/types.ts";
 
@@ -122,6 +123,71 @@ const EmbedSchema = z.object({
   texts: z.array(z.string().max(20_000)).min(1).max(2_000),
   kind: z.enum(["document", "query"]),
 });
+
+const ModelRefSchema = z.object({
+  provider: ProviderIdSchema,
+  model: z.string().min(1),
+});
+
+const ClarifySchema = ModelRefSchema.extend({
+  graph: GraphSchema,
+  targetId: z.string(),
+  mode: z.enum(["breakdown", "generative"]),
+  instruction: z.string().max(2000).optional(),
+});
+
+const AssistantSchema = ModelRefSchema.extend({
+  graph: GraphSchema,
+  selectedId: z.string().optional(),
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        text: z.string().max(20_000),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+
+const StormSchema = z.object({
+  graph: GraphSchema,
+  targetId: z.string(),
+  participants: z.array(ModelRefSchema).min(2).max(4),
+  moderator: ModelRefSchema,
+  rounds: z.number().int().min(1).max(3),
+  instruction: z.string().max(2000).optional(),
+});
+
+const ResearchSchema = ModelRefSchema.extend({
+  graph: GraphSchema,
+  targetId: z.string(),
+  instruction: z.string().max(2000).optional(),
+});
+
+/** The provider, or a ProviderError with a 503 when it is not set up. */
+async function ready(id: z.infer<typeof ProviderIdSchema>) {
+  const provider = providers.get(id)!;
+  const reason = await provider.unavailableReason();
+  if (reason)
+    throw new ProviderError(`${provider.label} is not set up: ${reason}`, 503);
+  return provider;
+}
+
+/** Stream progress as newline-delimited JSON. Errors after the first line go in the stream. */
+async function streamNdjson(
+  res: ServerResponse,
+  run: (emit: (event: unknown) => void) => Promise<void>,
+) {
+  res.writeHead(200, { "content-type": "application/x-ndjson" });
+  const emit = (event: unknown) => res.write(`${JSON.stringify(event)}\n`);
+  try {
+    await run(emit);
+  } catch (err) {
+    emit({ type: "error", message: describeError(err).message });
+  }
+  res.end();
+}
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -238,6 +304,39 @@ const server = createServer(async (req, res) => {
           pngBase64: body.data.pngBase64,
         }),
       );
+    }
+    if (req.method === "POST" && req.url === "/api/clarify") {
+      const body = ClarifySchema.safeParse(await readJson(req));
+      if (!body.success) return send(res, 400, { error: "Invalid request" });
+      return send(res, 200, await clarify(await ready(body.data.provider), body.data));
+    }
+    if (req.method === "POST" && req.url === "/api/assistant") {
+      const body = AssistantSchema.safeParse(await readJson(req));
+      if (!body.success) return send(res, 400, { error: "Invalid request" });
+      return send(
+        res,
+        200,
+        await assistant(await ready(body.data.provider), body.data),
+      );
+    }
+    if (req.method === "POST" && req.url === "/api/storm") {
+      const body = StormSchema.safeParse(await readJson(req));
+      if (!body.success) return send(res, 400, { error: "Invalid request" });
+      const data = body.data;
+      for (const p of [...data.participants, data.moderator])
+        await ready(p.provider);
+      return streamNdjson(res, (emit) =>
+        storm((id) => providers.get(id as never)!, data, emit),
+      );
+    }
+    if (req.method === "POST" && req.url === "/api/research") {
+      const body = ResearchSchema.safeParse(await readJson(req));
+      if (!body.success) return send(res, 400, { error: "Invalid request" });
+      const provider = await ready(body.data.provider);
+      return streamNdjson(res, async (emit) => {
+        const result = await research(provider, body.data, emit);
+        emit({ type: "done", result });
+      });
     }
     if (req.method === "POST" && req.url === "/api/fetch-url") {
       const body = FetchUrlSchema.safeParse(await readJson(req));
