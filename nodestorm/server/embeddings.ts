@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
-import { ProviderError } from "./providers/types.ts";
+import { ProviderError, withRetry } from "./providers/types.ts";
 
 /**
  * Embeddings for meaning-based search. Optional: keyword search works without
@@ -61,15 +61,17 @@ export function geminiEmbedder(
     // gemini-embedding-2 takes the task in the text rather than a taskType.
     embed: (texts, kind) =>
       inBatches(texts, async (batch) => {
-        const res = await client.models.embedContent({
-          model,
-          contents: batch.map((t) =>
-            kind === "query"
-              ? `task: search result | query: ${t}`
-              : `title: none | text: ${t}`,
-          ),
-          config: { outputDimensionality: dimensions },
-        });
+        const res = await withRetry(() =>
+          client.models.embedContent({
+            model,
+            contents: batch.map((t) =>
+              kind === "query"
+                ? `task: search result | query: ${t}`
+                : `title: none | text: ${t}`,
+            ),
+            config: { outputDimensionality: dimensions },
+          }),
+        );
         const vectors = (res.embeddings ?? []).map((e) => e.values ?? []);
         if (vectors.length !== batch.length)
           throw new ProviderError(

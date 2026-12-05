@@ -4,6 +4,7 @@ import {
   parseJson,
   ProviderError,
   TRANSCRIBE_PROMPT,
+  withRetry,
   type GenerateRequest,
   type Provider,
 } from "./types.ts";
@@ -41,28 +42,30 @@ export function geminiProvider(
 
       for (let round = 0; round <= req.maxToolRounds; round++) {
         const lastRound = round === req.maxToolRounds;
-        const res = await client.models.generateContent({
-          model: req.model,
-          contents,
-          config: {
-            systemInstruction: req.system,
-            responseMimeType: "application/json",
-            responseJsonSchema: req.schema,
-            ...(lastRound
-              ? {}
-              : {
-                  tools: [
-                    {
-                      functionDeclarations: toolsFor(req).map((t) => ({
-                        name: t.name,
-                        description: t.description,
-                        parametersJsonSchema: t.parameters,
-                      })),
-                    },
-                  ],
-                }),
-          },
-        });
+        const res = await withRetry(() =>
+          client!.models.generateContent({
+            model: req.model,
+            contents,
+            config: {
+              systemInstruction: req.system,
+              responseMimeType: "application/json",
+              responseJsonSchema: req.schema,
+              ...(lastRound
+                ? {}
+                : {
+                    tools: [
+                      {
+                        functionDeclarations: toolsFor(req).map((t) => ({
+                          name: t.name,
+                          description: t.description,
+                          parametersJsonSchema: t.parameters,
+                        })),
+                      },
+                    ],
+                  }),
+            },
+          }),
+        );
         const meta = res.usageMetadata;
         usage.cacheReadTokens += meta?.cachedContentTokenCount ?? 0;
         usage.inputTokens +=
@@ -114,18 +117,20 @@ export function geminiProvider(
     },
     async transcribe(req) {
       client ??= makeClient();
-      const res = await client.models.generateContent({
-        model: req.model,
-        contents: [
-          {
-            role: "user",
-            parts: [
-              { inlineData: { mimeType: "image/png", data: req.pngBase64 } },
-              { text: TRANSCRIBE_PROMPT },
-            ],
-          },
-        ],
-      });
+      const res = await withRetry(() =>
+        client!.models.generateContent({
+          model: req.model,
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { inlineData: { mimeType: "image/png", data: req.pngBase64 } },
+                { text: TRANSCRIBE_PROMPT },
+              ],
+            },
+          ],
+        }),
+      );
       const meta = res.usageMetadata;
       const usage = emptyUsage();
       usage.inputTokens = meta?.promptTokenCount ?? 0;

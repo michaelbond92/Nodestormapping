@@ -108,3 +108,42 @@ export function parseJson(text: string): unknown {
     );
   }
 }
+
+/** Statuses worth another try: rate limits and an overloaded or briefly failing service. */
+const RETRYABLE = new Set([429, 500, 502, 503, 504]);
+
+function statusOf(err: unknown): number | undefined {
+  const direct = (err as { status?: unknown; code?: unknown }).status;
+  if (typeof direct === "number") return direct;
+  // @google/genai puts the status in a JSON message.
+  const match = String((err as Error)?.message ?? "").match(
+    /"code":\s*(\d{3})/,
+  );
+  return match ? Number(match[1]) : undefined;
+}
+
+/**
+ * Run a provider call, retrying on rate limits and overload with backoff
+ * (about 1, 3 and 7 seconds). Other errors, and ProviderErrors, pass through.
+ */
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  delaysMs: number[] = [1_000, 3_000, 7_000],
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const status = statusOf(err);
+      const delay = delaysMs[attempt];
+      if (
+        err instanceof ProviderError ||
+        delay === undefined ||
+        status === undefined ||
+        !RETRYABLE.has(status)
+      )
+        throw err;
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+}

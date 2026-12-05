@@ -14,7 +14,7 @@ import {
 } from "../src/shared/audio.ts";
 import { buildTieredContext } from "../src/shared/context.ts";
 import { buildSourceContext } from "../src/shared/sources.ts";
-import { ProviderError, type Provider } from "./providers/types.ts";
+import { ProviderError, withRetry, type Provider } from "./providers/types.ts";
 
 /**
  * Audio overviews, in two steps like NotebookLM's: a text model writes a
@@ -181,23 +181,25 @@ export function geminiVoice(
         req.speaker === "A"
           ? "warmly and with curiosity"
           : "calmly and clearly";
-      const res = await client.models.generateContent({
-        model: "gemini-3.8-flash-tts",
-        contents: [
-          {
-            role: "user",
-            parts: [{ text: `Say ${style}: ${checkText(req.text)}` }],
-          },
-        ],
-        config: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: voices[req.speaker] },
+      const res = await withRetry(() =>
+        client.models.generateContent({
+          model: "gemini-3.8-flash-tts",
+          contents: [
+            {
+              role: "user",
+              parts: [{ text: `Say ${style}: ${checkText(req.text)}` }],
+            },
+          ],
+          config: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: voices[req.speaker] },
+              },
             },
           },
-        },
-      });
+        }),
+      );
       const part = res.candidates?.[0]?.content?.parts?.find(
         (p) => p.inlineData?.data,
       );
