@@ -4,6 +4,7 @@ import { buildSourceContext, scopedSources } from "../shared/sources.ts";
 import type { ExpandMode, NodeKind } from "../shared/types.ts";
 import { useModelChoice } from "./providers.ts";
 import { AudioPanel } from "./AudioPanel.tsx";
+import { AskFirst, ResearchPanel, StormPanel } from "./FeaturePanels.tsx";
 import { CitationsPanel, SourcesPanel } from "./SourcesPanel.tsx";
 import { toGraph, useMap } from "./store.ts";
 import { useExpand } from "./useExpand.ts";
@@ -215,6 +216,22 @@ export function Sidebar() {
         value={instruction}
         onChange={(e) => setInstruction(e.target.value)}
       />
+      {choice && (
+        <AskFirst
+          key={selectedId}
+          nodeId={selectedId}
+          choice={choice}
+          mode={mode}
+          instruction={instruction}
+          expand={(targetId) =>
+            expand(targetId, choice, mode, instruction, hasSources && sourceOnly)
+          }
+          onDone={(outcome) => {
+            setStatus(outcome);
+            if (outcome.ok) setInstruction("");
+          }}
+        />
+      )}
       {hasSources && (
         <label className="check">
           <input
@@ -266,6 +283,23 @@ export function Sidebar() {
               ))}
           </ul>
         </>
+      )}
+      {choice && providers && (
+        <details>
+          <summary>Storm: let several models debate this</summary>
+          <StormPanel
+            key={selectedId}
+            nodeId={selectedId}
+            providers={providers}
+            choice={choice}
+          />
+        </details>
+      )}
+      {choice && (
+        <details>
+          <summary>Research this on the web</summary>
+          <ResearchPanel key={selectedId} nodeId={selectedId} choice={choice} />
+        </details>
       )}
       <AudioPanel nodeId={item.id} choice={choice} />
     </aside>

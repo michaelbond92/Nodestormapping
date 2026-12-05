@@ -4,6 +4,7 @@ import type { Citation, MapNode } from "../shared/types.ts";
 import { getEmbeddingModel } from "./api.ts";
 import type { ModelChoice, ProviderInfo } from "./providers.ts";
 import {
+  ACCEPTED_FILES,
   MAX_OCR_PAGES,
   ScannedPdfError,
   sourceFromFile,
@@ -196,12 +197,12 @@ export function SourcesPanel({
       <input
         ref={fileInput}
         type="file"
-        accept=".pdf,.md,.markdown,.txt,application/pdf,text/plain,text/markdown"
+        accept={ACCEPTED_FILES}
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (file) void add(() => sourceFromFile(file));
+          if (file) void add(() => sourceFromFile(file, choice));
         }}
       />
       {progress && <p className="muted">{progress}</p>}

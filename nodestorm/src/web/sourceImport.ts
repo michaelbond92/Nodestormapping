@@ -18,22 +18,104 @@ export class ScannedPdfError extends Error {
 const MIN_CHARS_PER_PAGE = 40;
 export const MAX_OCR_PAGES = 100;
 
-/** Turn a file the person picked into a source. PDFs are read in the browser with pdf.js. */
-export async function sourceFromFile(file: File): Promise<Source> {
-  const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
-  let text: string;
-  if (isPdf) {
+const IMAGE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+
+/**
+ * Turn a file the person picked into a source. PDFs are read in the browser
+ * with pdf.js, Word files with mammoth, images by the chosen model.
+ */
+export async function sourceFromFile(
+  file: File,
+  choice?: ModelChoice | null,
+): Promise<Source> {
+  const name = file.name;
+  const title = name.replace(/\.[^.]+$/, "");
+  if (file.type === "application/pdf" || /\.pdf$/i.test(name)) {
     const pdf = await pdfText(file);
     if (pdf.text.replace(/\s/g, "").length < MIN_CHARS_PER_PAGE * pdf.pages)
       throw new ScannedPdfError(file, pdf.pages);
-    text = pdf.text;
-  } else text = await file.text();
-  const kind: Source["kind"] = isPdf
-    ? "pdf"
-    : /\.(md|markdown)$/i.test(file.name)
-      ? "markdown"
-      : "text";
-  return makeSource(file.name.replace(/\.[^.]+$/, ""), file.name, kind, text);
+    return makeSource(title, name, "pdf", pdf.text);
+  }
+  if (/\.docx$/i.test(name)) {
+    const mammoth = await import("mammoth");
+    const { value } = await mammoth.extractRawText({
+      arrayBuffer: await file.arrayBuffer(),
+    });
+    return makeSource(title, name, "docx", value);
+  }
+  if (/\.(csv|tsv)$/i.test(name))
+    return makeSource(title, name, "csv", csvToText(await file.text(), /\.tsv$/i.test(name) ? "\t" : ","));
+  if (file.type.startsWith("image/") || IMAGE.test(name)) {
+    if (!choice) throw new Error("Pick a provider first: it reads the text in the image.");
+    const text = await ocrPage(choice.provider, choice.model, await imageToPng(file));
+    return makeSource(title, name, "image", text);
+  }
+  return makeSource(title, name, /\.(md|markdown)$/i.test(name) ? "markdown" : "text", await file.text());
+}
+
+export const ACCEPTED_FILES =
+  ".pdf,.docx,.md,.markdown,.txt,.csv,.tsv,.png,.jpg,.jpeg,.webp,.gif,.bmp,application/pdf,text/plain,text/markdown,text/csv,image/*";
+
+/** Split CSV text into rows, honoring quoted fields with commas, quotes and newlines. */
+export function parseCsv(text: string, sep = ","): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"' && field === "") quoted = true;
+    else if (ch === sep) {
+      row.push(field);
+      field = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else field += ch;
+  }
+  if (field || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((f) => f.trim()));
+}
+
+/**
+ * A table as one line per row, each value labeled with its column, so every
+ * passage stays readable and quotable on its own.
+ */
+export function csvToText(text: string, sep = ","): string {
+  const [header, ...rows] = parseCsv(text, sep);
+  if (!header) return "";
+  return rows
+    .map(
+      (r, i) =>
+        `Row ${i + 1}: ${header
+          .map((h, j) => `${h.trim() || `Column ${j + 1}`}: ${(r[j] ?? "").trim()}`)
+          .join("; ")}.`,
+    )
+    .join("\n\n");
+}
+
+/** Any image the browser can open, as a PNG no wider or taller than 2000 pixels, base64. */
+async function imageToPng(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL("image/png").split(",")[1]!;
 }
 
 /** Fetch a web page through the local server and turn it into a source. */
@@ -52,7 +134,11 @@ function makeSource(
   const passages = splitIntoPassages(id, text);
   if (passages.length === 0)
     throw new Error(
-      kind === "pdf" ? "No text found in that PDF." : "No text found.",
+      kind === "pdf"
+        ? "No text found in that PDF."
+        : kind === "image"
+          ? "No text found in that image."
+          : "No text found.",
     );
   return {
     id,

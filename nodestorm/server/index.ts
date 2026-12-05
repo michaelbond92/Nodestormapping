@@ -52,7 +52,7 @@ const SourceSchema = z.object({
   id: z.string(),
   title: z.string(),
   origin: z.string(),
-  kind: z.enum(["pdf", "text", "markdown", "url"]),
+  kind: z.enum(["pdf", "text", "markdown", "url", "docx", "csv", "image"]),
   addedAt: z.number(),
   passages: z.array(
     z.object({

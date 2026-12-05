@@ -38,13 +38,13 @@ export interface MapNode {
   citations?: Citation[];
 }
 
-/** A document the person added: a PDF, a text or Markdown file, or a web page. */
+/** A document the person added: a PDF, Word, text, Markdown or CSV file, an image, or a web page. */
 export interface Source {
   id: string;
   title: string;
   /** File name or URL it came from. */
   origin: string;
-  kind: "pdf" | "text" | "markdown" | "url";
+  kind: "pdf" | "text" | "markdown" | "url" | "docx" | "csv" | "image";
   addedAt: number;
   /** The text split into short passages, in reading order. */
   passages: Passage[];

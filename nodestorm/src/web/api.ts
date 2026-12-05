@@ -4,6 +4,16 @@ import type {
   SpeakRequest,
   VoiceProviderId,
 } from "../shared/audio.ts";
+import type {
+  AssistantRequest,
+  AssistantResponse,
+  ClarifyRequest,
+  ClarifyResponse,
+  ResearchEvent,
+  ResearchRequest,
+  StormEvent,
+  StormRequest,
+} from "../shared/features.ts";
 import type { ExpandRequest, ExpandResponse } from "../shared/types.ts";
 
 export async function requestExpand(
@@ -116,3 +126,50 @@ export async function speakTurn(req: SpeakRequest): Promise<Uint8Array> {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
+
+export const requestClarify = (req: ClarifyRequest) =>
+  postJson<ClarifyResponse>("/api/clarify", req);
+
+export const requestAssistant = (req: AssistantRequest) =>
+  postJson<AssistantResponse>("/api/assistant", req);
+
+/** POST and hand each NDJSON line to onEvent as it arrives. */
+async function streamJson<E>(
+  url: string,
+  body: unknown,
+  onEvent: (event: E) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    ...(signal ? { signal } : {}),
+  });
+  if (!res.ok || !res.body) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Request failed (${res.status})`);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += value;
+    const lines = buffer.split("\n");
+    buffer = done ? "" : lines.pop()!;
+    for (const line of lines) if (line.trim()) onEvent(JSON.parse(line) as E);
+    if (done) return;
+  }
+}
+
+export const streamStorm = (
+  req: StormRequest,
+  onEvent: (e: StormEvent) => void,
+  signal?: AbortSignal,
+) => streamJson("/api/storm", req, onEvent, signal);
+
+export const streamResearch = (
+  req: ResearchRequest,
+  onEvent: (e: ResearchEvent) => void,
+  signal?: AbortSignal,
+) => streamJson("/api/research", req, onEvent, signal);
