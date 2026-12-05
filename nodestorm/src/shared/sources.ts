@@ -27,6 +27,8 @@ import type {
 export interface SourceOptions {
   /** Token budget for source text in one expansion. */
   maxSourceTokens: number;
+  /** Rankings from embeddings, one per retrievalQueries entry, fused with keyword search. */
+  semanticRankings?: string[][];
 }
 
 export const DEFAULT_SOURCE_OPTIONS: SourceOptions = { maxSourceTokens: 8_000 };
@@ -187,8 +189,64 @@ export function scopedSources(
     .filter((s): s is Source => !!s);
 }
 
+/**
+ * Search queries for a target, most specific first: the steer plus the target,
+ * the parent, then the root title. Weights for fusing their rankings follow.
+ */
+export function retrievalQueries(
+  graph: MapGraph,
+  targetId: string,
+  instruction = "",
+): string[] {
+  const target = graph.nodes.find((n) => n.id === targetId);
+  const ancestors = collectAncestors(graph, targetId);
+  const parent = ancestors.find((a) => a.depth === 1)?.node;
+  const root = ancestors.at(0)?.node;
+  return [
+    `${instruction} ${target?.title ?? ""} ${target?.body ?? ""}`.trim(),
+    parent ? `${parent.title} ${parent.body}`.trim() : "",
+    root && root !== parent ? root.title : "",
+  ];
+}
+
+const QUERY_WEIGHTS = [2, 1, 0.5];
+
+/** True when every passage fits the budget, so no search is needed. */
+export function fitsWhole(
+  sources: Source[],
+  options: Partial<SourceOptions> = {},
+): boolean {
+  const { maxSourceTokens } = { ...DEFAULT_SOURCE_OPTIONS, ...options };
+  let tokens = 0;
+  for (const s of sources)
+    for (const p of s.passages) tokens += estimateTokens(passageBlock(s, p));
+  return tokens <= maxSourceTokens;
+}
+
+/** Pinned citations on the target and its ancestors, root side first. */
+export function pinnedQuotes(graph: MapGraph, targetId: string): Citation[] {
+  const target = graph.nodes.find((n) => n.id === targetId);
+  const chain = [
+    ...collectAncestors(graph, targetId).map((a) => a.node),
+    ...(target ? [target] : []),
+  ];
+  const out: Citation[] = [];
+  for (const n of chain)
+    for (const c of n.citations ?? [])
+      if (
+        c.pinned &&
+        !out.some((o) => o.passageId === c.passageId && o.quote === c.quote)
+      )
+        out.push(c);
+  return out;
+}
+
 export interface BuiltSourceContext {
   mode: SourceMode;
+  /** True when meaning-based rankings were fused with keyword search. */
+  semantic: boolean;
+  /** Pinned quotes from this branch, for the focus. Empty when there are none. */
+  pinned: string;
   /** Whole sources, for the stable prefix. Empty unless mode is "whole". */
   stable: string;
   /** Retrieved passages, for the per-request focus. Empty unless mode is "retrieved". */
@@ -214,46 +272,51 @@ export function buildSourceContext(
 ): BuiltSourceContext {
   const opts = { ...DEFAULT_SOURCE_OPTIONS, ...options };
   const all = sources.flatMap((s) => s.passages.map((p) => ({ s, p })));
+  const quotes = pinnedQuotes(graph, targetId);
+  const pinned = quotes.length
+    ? [
+        "## Pinned quotes from the sources. Treat these as reliable.",
+        ...quotes.map((c) => `- "${c.quote}" [${c.passageId}]`),
+      ].join("\n")
+    : "";
   const empty: BuiltSourceContext = {
     mode: "none",
+    semantic: false,
+    pinned,
     stable: "",
     focus: "",
     shownIds: [],
     totalPassages: 0,
-    estimatedTokens: 0,
+    estimatedTokens: estimateTokens(pinned),
   };
   if (all.length === 0) return empty;
 
-  const blocks = all.map(({ s, p }) => passageBlock(s, p));
-  const wholeTokens = blocks.reduce((n, b) => n + estimateTokens(b), 0);
-  if (wholeTokens <= opts.maxSourceTokens) {
-    const stable = ["## Sources (all passages)", ...blocks].join("\n\n");
+  if (fitsWhole(sources, opts)) {
+    const stable = [
+      "## Sources (all passages)",
+      ...all.map(({ s, p }) => passageBlock(s, p)),
+    ].join("\n\n");
     return {
+      ...empty,
       mode: "whole",
       stable,
-      focus: "",
       shownIds: all.map(({ p }) => p.id),
       totalPassages: all.length,
-      estimatedTokens: estimateTokens(stable),
+      estimatedTokens: estimateTokens(stable) + estimateTokens(pinned),
     };
   }
 
-  // Several queries, most specific first, so the steer and the target count most.
-  const target = graph.nodes.find((n) => n.id === targetId);
-  const ancestors = collectAncestors(graph, targetId);
-  const parent = ancestors.find((a) => a.depth === 1)?.node;
-  const root = ancestors.at(0)?.node;
-  const queries = [
-    `${instruction} ${target?.title ?? ""} ${target?.body ?? ""}`,
-    parent ? `${parent.title} ${parent.body}` : "",
-    root && root !== parent ? root.title : "",
-  ];
   const passages = all.map(({ p }) => p);
+  const queries = retrievalQueries(graph, targetId, instruction);
+  const semantic = !!opts.semanticRankings?.length;
   let ranked = fuseRankings(
-    queries.map((q) => bm25Rank(passages, q)),
-    [2, 1, 0.5],
+    [
+      ...queries.map((q) => bm25Rank(passages, q)),
+      ...(opts.semanticRankings ?? []),
+    ],
+    [...QUERY_WEIGHTS, ...QUERY_WEIGHTS],
   );
-  // No keyword overlap at all: fall back to each source's opening passage.
+  // No match at all: fall back to each source's opening passage.
   if (ranked.length === 0)
     ranked = sources.flatMap((s) => (s.passages[0] ? [s.passages[0].id] : []));
 
@@ -261,7 +324,8 @@ export function buildSourceContext(
   const chosen: Array<{ s: Source; p: Passage }> = [];
   let tokens = 0;
   for (const id of ranked) {
-    const hit = byId.get(id)!;
+    const hit = byId.get(id);
+    if (!hit) continue;
     const t = estimateTokens(passageBlock(hit.s, hit.p));
     if (tokens + t > opts.maxSourceTokens) continue;
     chosen.push(hit);
@@ -272,21 +336,51 @@ export function buildSourceContext(
   chosen.sort((a, b) => order.get(a.p.id)! - order.get(b.p.id)!);
 
   const focus = [
-    `## Sources (best ${chosen.length} of ${all.length} passages by keyword match)`,
+    `## Sources (best ${chosen.length} of ${all.length} passages by ${semantic ? "keyword and meaning" : "keyword"} match)`,
     ...chosen.map(({ s, p }) => passageBlock(s, p)),
-    "Other passages can be read with read_node by id:",
+    "Other passages can be found with search_sources or read with read_node by id:",
     ...sources.map(
       (s) =>
         `- ${s.title}: ${s.passages[0]?.id ?? ""} to ${s.passages.at(-1)?.id ?? ""}`,
     ),
   ].join("\n\n");
   return {
+    ...empty,
     mode: "retrieved",
-    stable: "",
+    semantic,
     focus,
     shownIds: chosen.map(({ p }) => p.id),
     totalPassages: all.length,
-    estimatedTokens: estimateTokens(focus),
+    estimatedTokens: estimateTokens(focus) + estimateTokens(pinned),
+  };
+}
+
+/**
+ * Passages for the search_sources tool: keyword ranking, fused with a meaning
+ * ranking when one is given. Returns up to `limit` passages in full.
+ */
+export function searchPassages(
+  sources: Source[],
+  query: string,
+  semanticRanking: string[] = [],
+  limit = 5,
+): { text: string; ids: string[] } {
+  const all = sources.flatMap((s) => s.passages.map((p) => ({ s, p })));
+  const byId = new Map(all.map((x) => [x.p.id, x]));
+  const ids = fuseRankings([
+    bm25Rank(
+      all.map(({ p }) => p),
+      query,
+    ),
+    semanticRanking,
+  ])
+    .filter((id) => byId.has(id))
+    .slice(0, limit);
+  return {
+    ids,
+    text: ids
+      .map((id) => passageBlock(byId.get(id)!.s, byId.get(id)!.p))
+      .join("\n\n"),
   };
 }
 

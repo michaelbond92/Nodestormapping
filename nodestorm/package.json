@@ -13,7 +13,8 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "eval": "tsx eval/run.ts",
-    "eval:live": "tsx eval/run.ts --live"
+    "eval:live": "tsx eval/run.ts --live",
+    "eval:citations": "tsx eval/citations.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

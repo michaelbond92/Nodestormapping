@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   emptyUsage,
   ProviderError,
+  TRANSCRIBE_PROMPT,
   readItem,
   type GenerateRequest,
   type Provider,
@@ -34,6 +35,13 @@ export type RunClaude = (
     timeoutMs: number;
   },
 ) => Promise<RunResult>;
+
+const TRANSCRIPT_SCHEMA = {
+  type: "object",
+  properties: { text: { type: "string" } },
+  required: ["text"],
+  additionalProperties: false,
+};
 
 const CLAUDE_BIN = () => process.env.CLAUDE_BIN || "claude";
 const TIMEOUT_MS = 5 * 60_000;
@@ -74,6 +82,10 @@ const READ_INSTRUCTIONS = `
 
 To read an earlier step in full, use the Read tool on nodes/<id>.md in the current folder, where <id> is the id shown in brackets or a source passage id. Only do this when a summary leaves out a detail you need. Do not use any other tool, and do not read files outside nodes/.`;
 
+const SEARCH_INSTRUCTIONS = `
+
+Source passages are files in nodes/ named <passage id>.md. You may also use the Grep tool, only for this: to find passages about a topic you were not given, grep nodes/ for a few keywords, then Read the passages it finds. Do not Grep or Read outside nodes/.`;
+
 export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
   let available: Promise<string | null> | null = null;
   return {
@@ -100,6 +112,52 @@ export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
       );
       return available;
     },
+    async transcribe(req) {
+      const dir = await mkdtemp(join(tmpdir(), "nodestorm-ocr-"));
+      try {
+        await writeFile(
+          join(dir, "page.png"),
+          Buffer.from(req.pngBase64, "base64"),
+        );
+        const result = await run(
+          [
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--json-schema",
+            JSON.stringify(TRANSCRIPT_SCHEMA),
+            "--model",
+            req.model,
+            "--tools",
+            "Read",
+            "--allowedTools",
+            "Read",
+            "--permission-mode",
+            "dontAsk",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+            "--max-turns",
+            "3",
+          ],
+          {
+            stdin: `Use the Read tool on page.png in the current folder. ${TRANSCRIBE_PROMPT} Put the transcription in the "text" field.`,
+            cwd: dir,
+            env: subscriptionEnv(),
+            timeoutMs: TIMEOUT_MS,
+          },
+        );
+        const parsed = parseStream(result);
+        const text = (parsed.output as { text?: unknown }).text;
+        return {
+          text: typeof text === "string" ? text.trim() : "",
+          usage: parsed.usage,
+        };
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    },
     async generate(req: GenerateRequest) {
       const dir = await mkdtemp(join(tmpdir(), "nodestorm-"));
       try {
@@ -114,7 +172,15 @@ export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
           ),
         );
         const systemFile = join(dir, "system.md");
-        await writeFile(systemFile, req.system + READ_INSTRUCTIONS);
+        const canSearch = !!req.sources?.length;
+        await writeFile(
+          systemFile,
+          req.system +
+            READ_INSTRUCTIONS +
+            (canSearch ? SEARCH_INSTRUCTIONS : ""),
+        );
+        // Grep stands in for search_sources: Claude Code can't call this server's tools.
+        const tools = canSearch ? "Read,Grep" : "Read";
 
         const args = [
           "-p",
@@ -128,9 +194,9 @@ export function claudeCodeProvider(run: RunClaude = runClaude): Provider {
           "--system-prompt-file",
           systemFile,
           "--tools",
-          "Read",
+          tools,
           "--allowedTools",
-          "Read",
+          tools,
           "--permission-mode",
           "dontAsk",
           "--strict-mcp-config",

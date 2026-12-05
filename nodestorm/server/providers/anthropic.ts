@@ -3,23 +3,11 @@ import {
   emptyUsage,
   parseJson,
   ProviderError,
-  readItem,
-  READ_NODE_DESCRIPTION,
+  TRANSCRIBE_PROMPT,
   type GenerateRequest,
   type Provider,
 } from "./types.ts";
-
-const READ_NODE_TOOL: Anthropic.Tool = {
-  name: "read_node",
-  description: READ_NODE_DESCRIPTION,
-  strict: true,
-  input_schema: {
-    type: "object",
-    properties: { id: { type: "string", description: "Node id, e.g. n_12" } },
-    required: ["id"],
-    additionalProperties: false,
-  },
-};
+import { runTool, toolsFor } from "./tools.ts";
 
 /** Anthropic API with an API key (pay per token). */
 export function anthropicProvider(
@@ -78,7 +66,16 @@ export function anthropicProvider(
             effort: "medium",
             format: { type: "json_schema", schema: req.schema },
           },
-          ...(lastRound ? {} : { tools: [READ_NODE_TOOL] }),
+          ...(lastRound
+            ? {}
+            : {
+                tools: toolsFor(req).map((t): Anthropic.Tool => ({
+                  name: t.name,
+                  description: t.description,
+                  strict: true,
+                  input_schema: t.parameters,
+                })),
+              }),
           messages,
         });
         usage.inputTokens += res.usage.input_tokens;
@@ -98,19 +95,14 @@ export function anthropicProvider(
           const results: Anthropic.ToolResultBlockParam[] = [];
           for (const block of res.content) {
             if (block.type !== "tool_use") continue;
-            const id = (block.input as { id?: unknown }).id;
-            const text = typeof id === "string" ? readItem(req, id) : null;
-            if (text && typeof id === "string") nodesRead.push(id);
-            results.push(
-              text
-                ? { type: "tool_result", tool_use_id: block.id, content: text }
-                : {
-                    type: "tool_result",
-                    tool_use_id: block.id,
-                    content: `No node with id ${String(id)}.`,
-                    is_error: true,
-                  },
-            );
+            const out = await runTool(req, block.name, block.input);
+            nodesRead.push(...out.read);
+            results.push({
+              type: "tool_result",
+              tool_use_id: block.id,
+              content: out.text,
+              ...(out.ok ? {} : { is_error: true }),
+            });
           }
           messages.push({ role: "user", content: results });
           continue;
@@ -124,6 +116,37 @@ export function anthropicProvider(
       throw new ProviderError(
         "The model kept reading nodes without answering.",
       );
+    },
+    async transcribe(req) {
+      client ??= makeClient();
+      const res = await client.messages.create({
+        model: req.model,
+        max_tokens: 8000,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "image",
+                source: {
+                  type: "base64",
+                  media_type: "image/png",
+                  data: req.pngBase64,
+                },
+              },
+              { type: "text", text: TRANSCRIBE_PROMPT },
+            ],
+          },
+        ],
+      });
+      const usage = emptyUsage();
+      usage.inputTokens = res.usage.input_tokens;
+      usage.outputTokens = res.usage.output_tokens;
+      const text = res.content
+        .flatMap((b) => (b.type === "text" ? [b.text] : []))
+        .join("")
+        .trim();
+      return { text, usage };
     },
   };
 }

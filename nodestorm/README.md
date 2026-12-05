@@ -44,21 +44,32 @@ It runs `claude -p` (headless Claude Code) for each expansion, so it uses your l
 
 ## What's in Phase 2: sources with cited answers
 
-- **Add sources** in the sidebar: a PDF, a Markdown or text file, or a web link. PDFs are read in your browser; links are fetched by the local server. Scanned PDFs with no text layer are not supported yet.
+- **Add sources** in the sidebar: a PDF, a Markdown or text file, or a web link. PDFs are read in your browser; links are fetched by the local server.
+- **Scanned PDFs** (no text layer) are read page by page with the AI provider you picked, after you confirm. Each page is one request, up to 100 pages.
 - **Attach** a source to a node with its checkbox. It then applies to that node and everything below it, like a pinned fact.
 - **Citations**: every AI node can cite passages with a short quote. The server checks each quote against the passage text and drops any that don't match, so a citation you see is a real quote. Nodes show "N cited"; select one to open each passage with the quote highlighted.
+- **Pin a quote** from a node's citations. Pinned quotes go to the AI verbatim for everything below that node.
 - **Answer only from sources**: a toggle under Expand. Off by default, since brainstorming needs the model's own ideas.
 - Sources are saved with the map (autosave and Export JSON). Export Markdown includes the quotes.
 
 How sources reach the model (`src/shared/sources.ts`):
 
-| Situation                                         | What's sent                                                                                                                               |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| All passages on the branch fit about 8,000 tokens | Every passage in full, in the cacheable stable prefix                                                                                     |
-| They don't fit                                    | The best passages by keyword search (BM25), from three queries: your steer plus the node, the parent, the root. The rest are listed by id |
-| The model needs a passage it wasn't sent          | It reads it by id with the same `read_node` tool                                                                                          |
+| Situation                                         | What's sent                                                                                                                        |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| All passages on the branch fit about 8,000 tokens | Every passage in full, in the cacheable stable prefix                                                                              |
+| They don't fit                                    | The best passages from three queries (your steer plus the node, the parent, the root), by keyword search plus meaning search if on |
+| The model needs more                              | `search_sources` finds passages by topic; `read_node` reads one by id. Claude Code uses Grep and Read over passage files instead   |
 
-Keyword search runs with every provider, including Claude Code, because it needs no embedding API.
+**Meaning search** (embeddings) is optional. With `OPENAI_API_KEY` or `GEMINI_API_KEY` set, new sources are indexed when added (OpenAI `text-embedding-3-small`, else Gemini `gemini-embedding-2`), and older ones get an "index" link. Set `NODESTORM_EMBEDDINGS=off` to turn it off. Without it, keyword search still works with every provider.
+
+### Eval: citations
+
+```bash
+npm run eval:citations                                     # offline: checks the planted-fact cases
+npm run eval:citations -- --live --provider claude-code    # expand each case for real and grade the citations
+```
+
+Each case attaches a 12-passage source with one planted number and near-miss numbers elsewhere, and runs twice: all passages sent, and a small budget that forces search. It reports the share of citations that pass the quote check, the share of children with a citation, and how often the planted number is stated and cited to the right passage.
 
 ## How context works
 

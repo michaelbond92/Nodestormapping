@@ -221,3 +221,10 @@ button.link:disabled {
 .source-add button {
   white-space: nowrap;
 }
+button.link.pin-quote {
+  font-size: 12px;
+  color: #6b7385;
+}
+button.link.pin-quote.on {
+  color: #c2410c;
+}

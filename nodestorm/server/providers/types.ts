@@ -19,6 +19,8 @@ export interface GenerateRequest {
   graph: MapGraph;
   /** Sources in scope. read_node also serves their passages by id. */
   sources?: Source[];
+  /** Backs the search_sources tool. Set whenever sources are. */
+  searchSources?: (query: string) => Promise<{ text: string; ids: string[] }>;
   /** Cap on read_node round trips. */
   maxToolRounds: number;
 }
@@ -52,7 +54,23 @@ export interface Provider {
   /** Null when usable, else a short reason shown in the UI. */
   unavailableReason(): Promise<string | null>;
   generate(req: GenerateRequest): Promise<GenerateResult>;
+  /** Read the text in one page image (OCR for scanned PDFs). */
+  transcribe(req: TranscribeRequest): Promise<TranscribeResult>;
 }
+
+export interface TranscribeRequest {
+  model: string;
+  /** PNG, base64 without a data: prefix. */
+  pngBase64: string;
+}
+
+export interface TranscribeResult {
+  text: string;
+  usage: Usage;
+}
+
+export const TRANSCRIBE_PROMPT =
+  "Transcribe all the text in this scanned page, in reading order. Keep paragraph breaks as blank lines. Write tables as plain rows. Don't add commentary, a summary, or anything that is not on the page. If the page has no text, answer with nothing.";
 
 export class ProviderError extends Error {
   constructor(

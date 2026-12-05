@@ -48,6 +48,8 @@ export interface Source {
   addedAt: number;
   /** The text split into short passages, in reading order. */
   passages: Passage[];
+  /** Vector space of the passages' vectors, e.g. "openai:text-embedding-3-small@512". Absent when not embedded. */
+  embeddingModel?: string;
 }
 
 export interface Passage {
@@ -56,12 +58,16 @@ export interface Passage {
   /** 1-based position in the source. */
   index: number;
   text: string;
+  /** Embedding for meaning-based search, in the source's embeddingModel space. */
+  vector?: number[];
 }
 
 export interface Citation {
   passageId: string;
   /** Short exact quote from the passage that supports the claim. */
   quote: string;
+  /** Pinned quotes ride along verbatim to everything below their node. */
+  pinned?: boolean;
 }
 
 export interface MapEdge {
@@ -123,3 +129,8 @@ export interface ExpandResponse {
 }
 
 export type SourceMode = "none" | "whole" | "retrieved";
+
+/** Embedding status the server reports, so the web app knows whether to embed new sources. */
+export interface EmbeddingInfo {
+  model: string | null;
+}

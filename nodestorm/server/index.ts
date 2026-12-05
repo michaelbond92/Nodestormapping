@@ -5,6 +5,7 @@ import {
 } from "node:http";
 import { z } from "zod";
 import { loadLocalEnv } from "./env.ts";
+import { defaultEmbedder } from "./embeddings.ts";
 import { expandNode } from "./expand.ts";
 import { fetchPage } from "./fetchUrl.ts";
 import { defaultProviders, describeProviders } from "./providers/index.ts";
@@ -22,6 +23,7 @@ const PORT = Number(process.env.PORT ?? 8787);
 // Sources travel with each expand request, so allow room for a few long documents.
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
 const providers = defaultProviders();
+const embedder = defaultEmbedder();
 
 const NodeSchema = z.object({
   id: z.string(),
@@ -33,7 +35,13 @@ const NodeSchema = z.object({
   createdAt: z.number(),
   sourceIds: z.array(z.string()).optional(),
   citations: z
-    .array(z.object({ passageId: z.string(), quote: z.string() }))
+    .array(
+      z.object({
+        passageId: z.string(),
+        quote: z.string(),
+        pinned: z.boolean().optional(),
+      }),
+    )
     .optional(),
 });
 
@@ -44,8 +52,14 @@ const SourceSchema = z.object({
   kind: z.enum(["pdf", "text", "markdown", "url"]),
   addedAt: z.number(),
   passages: z.array(
-    z.object({ id: z.string(), index: z.number(), text: z.string() }),
+    z.object({
+      id: z.string(),
+      index: z.number(),
+      text: z.string(),
+      vector: z.array(z.number()).optional(),
+    }),
   ),
+  embeddingModel: z.string().optional(),
 });
 
 const ExpandRequestSchema = z.object({
@@ -65,6 +79,20 @@ const ExpandRequestSchema = z.object({
 });
 
 const FetchUrlSchema = z.object({ url: z.string().min(1).max(4000) });
+
+const OcrSchema = z.object({
+  provider: z.enum(["claude-code", "anthropic", "openai", "gemini"]),
+  model: z.string().min(1),
+  pngBase64: z
+    .string()
+    .min(1)
+    .max(20 * 1024 * 1024),
+});
+
+const EmbedSchema = z.object({
+  texts: z.array(z.string().max(20_000)).min(1).max(2_000),
+  kind: z.enum(["document", "query"]),
+});
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -120,6 +148,36 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     if (req.method === "GET" && req.url === "/api/providers")
       return send(res, 200, await describeProviders(providers));
+    if (req.method === "GET" && req.url === "/api/embeddings")
+      return send(res, 200, { model: embedder?.model ?? null });
+    if (req.method === "POST" && req.url === "/api/embed") {
+      if (!embedder)
+        return send(res, 503, {
+          error: "Meaning search needs OPENAI_API_KEY or GEMINI_API_KEY.",
+        });
+      const body = EmbedSchema.safeParse(await readJson(req));
+      if (!body.success) return send(res, 400, { error: "Invalid request" });
+      const vectors = await embedder.embed(body.data.texts, body.data.kind);
+      return send(res, 200, { model: embedder.model, vectors });
+    }
+    if (req.method === "POST" && req.url === "/api/ocr") {
+      const body = OcrSchema.safeParse(await readJson(req));
+      if (!body.success) return send(res, 400, { error: "Invalid request" });
+      const provider = providers.get(body.data.provider)!;
+      const reason = await provider.unavailableReason();
+      if (reason)
+        return send(res, 503, {
+          error: `${provider.label} is not set up: ${reason}`,
+        });
+      return send(
+        res,
+        200,
+        await provider.transcribe({
+          model: body.data.model,
+          pngBase64: body.data.pngBase64,
+        }),
+      );
+    }
     if (req.method === "POST" && req.url === "/api/fetch-url") {
       const body = FetchUrlSchema.safeParse(await readJson(req));
       if (!body.success) return send(res, 400, { error: "Send a url." });
@@ -142,7 +200,7 @@ const server = createServer(async (req, res) => {
         error: `${provider.label} is not set up: ${reason}`,
       });
 
-    send(res, 200, await expandNode(provider, parsed.data));
+    send(res, 200, await expandNode(provider, parsed.data, {}, embedder));
   } catch (err) {
     const { status, message } = describeError(err);
     send(res, status, { error: message });

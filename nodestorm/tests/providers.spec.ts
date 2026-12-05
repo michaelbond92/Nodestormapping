@@ -62,6 +62,9 @@ describe("expandNode", () => {
     models: [],
     defaultModel: "m",
     unavailableReason: async () => null,
+    transcribe: async () => {
+      throw new Error("not used");
+    },
     generate: async (req) => {
       seen.push(req);
       return {

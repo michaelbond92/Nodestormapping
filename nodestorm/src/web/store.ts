@@ -29,6 +29,8 @@ interface MapState {
   ) => void;
   addSource: (source: Source, attachTo?: string) => void;
   removeSource: (sourceId: string) => void;
+  replaceSource: (source: Source) => void;
+  togglePin: (nodeId: string, citationIndex: number) => void;
   setAttached: (nodeId: string, sourceId: string, attached: boolean) => void;
   addChildren: (parentId: string, children: GeneratedChild[]) => string[];
   setPositions: (positions: Record<string, { x: number; y: number }>) => void;
@@ -180,6 +182,22 @@ export const useMap = create<MapState>((set, get) => ({
             }
           : n,
       ),
+    })),
+
+  replaceSource: (source) =>
+    set((s) => ({
+      sources: s.sources.map((x) => (x.id === source.id ? source : x)),
+    })),
+
+  togglePin: (nodeId, citationIndex) =>
+    set((s) => ({
+      nodes: s.nodes.map((n) => {
+        if (n.id !== nodeId || !n.data.item.citations) return n;
+        const citations = n.data.item.citations.map((c, i) =>
+          i === citationIndex ? { ...c, pinned: !c.pinned } : c,
+        );
+        return { ...n, data: { item: { ...n.data.item, citations } } };
+      }),
     })),
 
   setAttached: (nodeId, sourceId, attached) =>

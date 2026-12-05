@@ -4,11 +4,11 @@ import {
   emptyUsage,
   parseJson,
   ProviderError,
-  readItem,
-  READ_NODE_DESCRIPTION,
+  TRANSCRIBE_PROMPT,
   type GenerateRequest,
   type Provider,
 } from "./types.ts";
+import { parseArgs, runTool, toolsFor } from "./tools.ts";
 
 /** OpenAI Responses API with an API key. */
 export function openaiProvider(
@@ -64,20 +64,13 @@ export function openaiProvider(
           ...(lastRound
             ? {}
             : {
-                tools: [
-                  {
-                    type: "function" as const,
-                    name: "read_node",
-                    description: READ_NODE_DESCRIPTION,
-                    strict: true,
-                    parameters: {
-                      type: "object",
-                      properties: { id: { type: "string" } },
-                      required: ["id"],
-                      additionalProperties: false,
-                    },
-                  },
-                ],
+                tools: toolsFor(req).map((t) => ({
+                  type: "function" as const,
+                  name: t.name,
+                  description: t.description,
+                  strict: true,
+                  parameters: t.parameters,
+                })),
               }),
           store: false,
         });
@@ -97,18 +90,16 @@ export function openaiProvider(
         if (calls.length > 0) {
           input.push(...(res.output as ResponseInputItem[]));
           for (const call of calls) {
-            let id: unknown;
-            try {
-              id = (JSON.parse(call.arguments) as { id?: unknown }).id;
-            } catch {
-              id = undefined;
-            }
-            const text = typeof id === "string" ? readItem(req, id) : null;
-            if (text && typeof id === "string") nodesRead.push(id);
+            const out = await runTool(
+              req,
+              call.name,
+              parseArgs(call.arguments),
+            );
+            nodesRead.push(...out.read);
             input.push({
               type: "function_call_output",
               call_id: call.call_id,
-              output: text ?? `No node with id ${String(id)}.`,
+              output: out.text,
             });
           }
           continue;
@@ -124,6 +115,31 @@ export function openaiProvider(
       throw new ProviderError(
         "The model kept reading nodes without answering.",
       );
+    },
+    async transcribe(req) {
+      client ??= makeClient();
+      const res = await client.responses.create({
+        model: req.model,
+        input: [
+          {
+            role: "user",
+            content: [
+              { type: "input_text", text: TRANSCRIBE_PROMPT },
+              {
+                type: "input_image",
+                image_url: `data:image/png;base64,${req.pngBase64}`,
+                detail: "high",
+              },
+            ],
+          },
+        ],
+        reasoning: { effort: "low" },
+        store: false,
+      });
+      const usage = emptyUsage();
+      usage.inputTokens = res.usage?.input_tokens ?? 0;
+      usage.outputTokens = res.usage?.output_tokens ?? 0;
+      return { text: res.output_text.trim(), usage };
     },
   };
 }

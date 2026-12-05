@@ -142,10 +142,10 @@ export function Sidebar() {
       </div>
 
       {item.citations?.length ? (
-        <CitationsPanel citations={item.citations} />
+        <CitationsPanel nodeId={item.id} citations={item.citations} />
       ) : null}
 
-      <SourcesPanel item={item} />
+      <SourcesPanel item={item} choice={choice} providers={providers} />
 
       <h3>Expand with AI</h3>
       {providerError && <p className="error">{providerError}</p>}
@@ -236,6 +236,11 @@ export function Sidebar() {
               : ""}
             .
           </p>
+          {context.src.pinned && (
+            <p className="muted">
+              Pinned quotes from this branch are included.
+            </p>
+          )}
           {context.src.mode === "whole" && (
             <p className="muted">
               Sources: all {context.src.totalPassages} passages, in full.
@@ -243,9 +248,10 @@ export function Sidebar() {
           )}
           {context.src.mode === "retrieved" && (
             <p className="muted">
-              Sources: the best {context.src.shownIds.length} of{" "}
-              {context.src.totalPassages} passages by keyword match. The rest
-              can be read on demand.
+              Sources: about the best {context.src.shownIds.length} of{" "}
+              {context.src.totalPassages} passages by keyword match (plus
+              meaning match for indexed sources when you expand). The model can
+              search for the rest.
             </p>
           )}
           <ul className="tiers">

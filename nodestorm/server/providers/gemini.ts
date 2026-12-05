@@ -3,11 +3,11 @@ import {
   emptyUsage,
   parseJson,
   ProviderError,
-  readItem,
-  READ_NODE_DESCRIPTION,
+  TRANSCRIBE_PROMPT,
   type GenerateRequest,
   type Provider,
 } from "./types.ts";
+import { runTool, toolsFor } from "./tools.ts";
 
 /** Gemini API with an API key. */
 export function geminiProvider(
@@ -53,17 +53,11 @@ export function geminiProvider(
               : {
                   tools: [
                     {
-                      functionDeclarations: [
-                        {
-                          name: "read_node",
-                          description: READ_NODE_DESCRIPTION,
-                          parametersJsonSchema: {
-                            type: "object",
-                            properties: { id: { type: "string" } },
-                            required: ["id"],
-                          },
-                        },
-                      ],
+                      functionDeclarations: toolsFor(req).map((t) => ({
+                        name: t.name,
+                        description: t.description,
+                        parametersJsonSchema: t.parameters,
+                      })),
                     },
                   ],
                 }),
@@ -83,20 +77,21 @@ export function geminiProvider(
           if (modelTurn) contents.push(modelTurn);
           contents.push({
             role: "user",
-            parts: calls.map((call) => {
-              const id = call.args?.id;
-              const text = typeof id === "string" ? readItem(req, id) : null;
-              if (text && typeof id === "string") nodesRead.push(id);
-              return {
-                functionResponse: {
-                  id: call.id,
-                  name: call.name ?? "read_node",
-                  response: text
-                    ? { output: text }
-                    : { error: `No node with id ${String(id)}.` },
-                },
-              };
-            }),
+            parts: await Promise.all(
+              calls.map(async (call) => {
+                const out = await runTool(req, call.name ?? "", call.args);
+                nodesRead.push(...out.read);
+                return {
+                  functionResponse: {
+                    id: call.id,
+                    name: call.name ?? "read_node",
+                    response: out.ok
+                      ? { output: out.text }
+                      : { error: out.text },
+                  },
+                };
+              }),
+            ),
           });
           continue;
         }
@@ -116,6 +111,27 @@ export function geminiProvider(
       throw new ProviderError(
         "The model kept reading nodes without answering.",
       );
+    },
+    async transcribe(req) {
+      client ??= makeClient();
+      const res = await client.models.generateContent({
+        model: req.model,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { inlineData: { mimeType: "image/png", data: req.pngBase64 } },
+              { text: TRANSCRIBE_PROMPT },
+            ],
+          },
+        ],
+      });
+      const meta = res.usageMetadata;
+      const usage = emptyUsage();
+      usage.inputTokens = meta?.promptTokenCount ?? 0;
+      usage.outputTokens =
+        (meta?.candidatesTokenCount ?? 0) + (meta?.thoughtsTokenCount ?? 0);
+      return { text: (res.text ?? "").trim(), usage };
     },
   };
 }

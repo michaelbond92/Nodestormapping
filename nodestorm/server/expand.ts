@@ -5,9 +5,14 @@ import {
 } from "../src/shared/context.ts";
 import {
   buildSourceContext,
+  fitsWhole,
+  retrievalQueries,
+  searchPassages,
   validateCitations,
   type SourceOptions,
 } from "../src/shared/sources.ts";
+import type { Source } from "../src/shared/types.ts";
+import { cosineRank, type Embedder } from "./embeddings.ts";
 import type { ExpandRequest, ExpandResponse } from "../src/shared/types.ts";
 import { ProviderError, type Provider } from "./providers/types.ts";
 
@@ -105,15 +110,29 @@ export async function expandNode(
   provider: Provider,
   req: ExpandRequest,
   contextOptions: Partial<ContextOptions & SourceOptions> = {},
+  embedder: Embedder | null = null,
 ): Promise<ExpandResponse> {
   const ctx = buildTieredContext(req.graph, req.targetId, contextOptions);
   const sources = req.sources ?? [];
+  const embedded = embedder ? embeddedPassages(sources, embedder) : [];
+  // Embed the queries only when search will actually run.
+  const semanticRankings =
+    embedder && embedded.length && !fitsWhole(sources, contextOptions)
+      ? (
+          await embedder.embed(
+            retrievalQueries(req.graph, req.targetId, req.instruction).map(
+              (q) => q || "(empty)",
+            ),
+            "query",
+          )
+        ).map((v) => cosineRank(embedded, v))
+      : undefined;
   const src = buildSourceContext(
     req.graph,
     req.targetId,
     sources,
     req.instruction,
-    contextOptions,
+    { ...contextOptions, ...(semanticRankings ? { semanticRankings } : {}) },
   );
   const task = [
     MODE_INSTRUCTIONS[req.mode],
@@ -128,13 +147,27 @@ export async function expandNode(
     system: SYSTEM_PROMPT,
     // Whole sources sit in the cacheable prefix; retrieved passages depend on the target, so they go in the prompt.
     stablePrefix: [ctx.stablePrefix, src.stable].filter(Boolean).join("\n\n"),
-    prompt: [src.focus, ctx.focus, `## Task\n${task}`]
+    prompt: [src.focus, src.pinned, ctx.focus, `## Task\n${task}`]
       .filter(Boolean)
       .join("\n\n"),
     schema: CHILDREN_JSON_SCHEMA,
     schemaName: "children",
     graph: req.graph,
     sources,
+    ...(sources.length
+      ? {
+          searchSources: async (query: string) => {
+            const ranking =
+              embedder && embedded.length
+                ? cosineRank(
+                    embedded,
+                    (await embedder.embed([query], "query"))[0] ?? [],
+                  )
+                : [];
+            return searchPassages(sources, query, ranking);
+          },
+        }
+      : {}),
     maxToolRounds: MAX_TOOL_ROUNDS,
   });
 
@@ -158,4 +191,11 @@ export async function expandNode(
     sourceMode: src.mode,
     usage: result.usage,
   };
+}
+
+/** Passages embedded in the embedder's own vector space. Vectors from another model are ignored. */
+function embeddedPassages(sources: Source[], embedder: Embedder) {
+  return sources
+    .filter((s) => s.embeddingModel === embedder.model)
+    .flatMap((s) => s.passages);
 }
